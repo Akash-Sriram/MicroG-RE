@@ -121,7 +121,9 @@ class GoogleAuthAangServiceImpl(
                 }
 
                 val requestedScopes = request?.oauth2Scopes?.takeIf { it.isNotEmpty() }
-                    ?: listOf("https://www.googleapis.com/auth/photos.native")
+                    ?: request?.clientLoginScopes?.takeIf { it.isNotEmpty() }
+                    ?: request?.oauth2TokenIdScopes?.takeIf { it.isNotEmpty() }
+                    ?: listOf("https://www.googleapis.com/auth/userinfo.profile")
                 val scopeString = "oauth2:" + requestedScopes.joinToString(" ").replaceFirst("^oauth2:", "")
 
                 val authResponse = withContext(Dispatchers.IO) {

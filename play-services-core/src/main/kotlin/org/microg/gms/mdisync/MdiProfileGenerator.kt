@@ -31,14 +31,10 @@ object MdiProfileGenerator {
         "F4511E", "6D4C41", "757575", "546E7A", "E53935"
     )
 
-    private val DATADOWNLOAD_FILES = listOf(
-        "datadownloadfile_1789994284089",
-        "datadownloadfile_1789994284090",
-        "datadownloadfile_1789994284091",
-        "datadownloadfile_1789994284092",
-        "datadownloadfile_1789994284093",
-        "datadownloadfile_1789994284094"
-    )
+    private fun getDatadownloadFiles(accountName: String): List<String> {
+        val baseId = 1780000000000L + (abs(accountName.hashCode().toLong()) % 900000000L)
+        return (0..5).map { "datadownloadfile_${baseId + it}" }
+    }
 
     private data class AccountProfile(
         val gaiaId: String,
@@ -205,9 +201,10 @@ object MdiProfileGenerator {
                 File(context.filesDir, "mobstore/com.google.android.gms/mdisync/shared/datadownload/public")
             )
 
+            val files = getDatadownloadFiles(accountName)
             for (dir in dirCandidates) {
                 dir.mkdirs()
-                for (fileName in DATADOWNLOAD_FILES) {
+                for (fileName in files) {
                     val file = File(dir, fileName)
                     if (!file.exists() || file.length() == 0L) {
                         file.writeBytes(avatarBytes)
@@ -323,7 +320,8 @@ object MdiProfileGenerator {
 
             // Field 2: URIs
             val f2 = ProtoWriter().apply {
-                DATADOWNLOAD_FILES.forEachIndexed { idx, fname ->
+                val files = getDatadownloadFiles(accountName)
+                files.forEachIndexed { idx, fname ->
                     writeString(idx + 1, "android://com.google.android.gms/files/mdisync/shared/datadownload/public/$fname")
                 }
             }
