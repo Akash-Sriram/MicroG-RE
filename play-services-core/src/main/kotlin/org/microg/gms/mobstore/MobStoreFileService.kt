@@ -55,6 +55,17 @@ internal class MobStoreFileServiceImpl(private val context: Context) : IMobStore
             Log.w(TAG, "Directory traversal path rejected: $path")
             return null
         }
+        val candidates = listOf(
+            File(context.filesDir, "mobstore/$authority/$cleanPath"),
+            File(context.filesDir, "mobstore/${context.packageName}/$cleanPath"),
+            File(context.filesDir, "mobstore/com.google.android.gms/$cleanPath"),
+            File(context.filesDir, cleanPath.removePrefix("files/")),
+            File(context.filesDir, cleanPath)
+        )
+        for (candidate in candidates) {
+            if (candidate.exists()) return candidate
+        }
+
         val baseDir = File(context.filesDir, "mobstore/$authority")
         val target = File(baseDir, cleanPath)
         return try {

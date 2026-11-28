@@ -6,6 +6,7 @@
 
 package org.microg.gms.mdisync
 
+import android.accounts.AccountManager
 import android.content.Context
 import android.util.Log
 import com.google.android.gms.common.Feature
@@ -51,18 +52,29 @@ internal class MdiSyncServiceImpl(
         metadata: ApiMetadata?
     ) {
         if (callbacks == null) return
-        Log.d(TAG, "sync: account='$accountName', type=${request?.type}, tag='${options?.tag}'")
+        val targetAccount = if (accountName.isNotEmpty()) accountName else {
+            AccountManager.get(context).getAccountsByType("com.google").firstOrNull()?.name
+                ?: AccountManager.get(context).getAccountsByType("app.revanced").firstOrNull()?.name
+                ?: ""
+        }
+        Log.d(TAG, "sync: account='$targetAccount', type=${request?.type}, tag='${options?.tag}'")
 
         try {
-            val profileFile = if (accountName.isNotEmpty()) {
-                File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/$accountName/profilesync/public/profile_info.pb")
-            } else null
+            val candidates = listOf(
+                File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/$targetAccount/profilesync/public/profile_info.pb"),
+                File(context.filesDir, "managed/mdisync/$targetAccount/profilesync/public/profile_info.pb"),
+                File(context.filesDir, "managed/mdisync/0/profilesync/public/profile_info.pb"),
+                File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/0/profilesync/public/profile_info.pb"),
+                File(context.filesDir, "mobstore/com.google.android.gms/managed/mdisync/$targetAccount/profilesync/public/profile_info.pb")
+            )
+            val profileFile = candidates.firstOrNull { it.exists() && it.length() > 0 }
 
-            val data = if (profileFile != null && profileFile.exists()) {
-                Log.d(TAG, "sync: serving cached profile info (${profileFile.length()} bytes)")
+            val data = if (profileFile != null) {
+                Log.d(TAG, "sync: serving cached profile info (${profileFile.length()} bytes from ${profileFile.path})")
                 profileFile.readBytes()
             } else {
-                request?.data ?: ByteArray(0)
+                Log.d(TAG, "sync: generating profile info natively for '$targetAccount'")
+                MdiProfileGenerator.generateProfileInfo(context, targetAccount)
             }
 
             callbacks.onSync(Status.SUCCESS, SyncResult(data), metadata)

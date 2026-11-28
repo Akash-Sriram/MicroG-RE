@@ -1745,6 +1745,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.mdisync.service.START" />
+                <action android:name="${basePackageName}.android.gms.mdisync.service.START" />
                 <action android:name="${basePackageName}.android.mdisync.service.START" />
             </intent-filter>
         </service>
