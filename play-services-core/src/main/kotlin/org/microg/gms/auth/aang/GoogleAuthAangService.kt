@@ -161,8 +161,16 @@ class GoogleAuthAangServiceImpl(
         callback: IGoogleAuthAangCallbacks?,
         request: CheckScopesRequest?
     ) {
-        Log.d(TAG, "checkScopes called by $callingPackage for ${request?.account?.accountName}, scopes=${request?.scopes}")
-        callback?.onIntResult(Status.SUCCESS, 1)
+        val requestedScopes = request?.scopes ?: emptyList()
+        Log.d(TAG, "checkScopes called by $callingPackage for ${request?.account?.accountName}, scopes=$requestedScopes")
+        // Status: 1 = STATUS_GRANTED, 2 = STATUS_NOT_GRANTED
+        // Capability scopes (base32 ending in 'mnqxa', raw '-cap', or 'googleone') are paid entitlements.
+        // For free accounts without an active paid Google One subscription, deny capability checks to ensure stock parity.
+        val isCapabilityCheck = requestedScopes.isEmpty() || requestedScopes.any { scope ->
+            scope.endsWith("mnqxa") || scope.endsWith("-cap") || scope.contains("googleone", ignoreCase = true)
+        }
+        val result = if (isCapabilityCheck) 2 else 1
+        callback?.onIntResult(Status.SUCCESS, result)
     }
 
     override fun embeddedReauth(

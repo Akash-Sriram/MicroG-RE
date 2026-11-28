@@ -25,6 +25,7 @@ import com.google.android.gms.mobstore.RenameFileRequest
 import org.microg.gms.BaseService
 import org.microg.gms.common.GmsService
 import java.io.File
+import java.net.URLDecoder
 
 private const val TAG = "GmsMobStoreSvc"
 
@@ -55,15 +56,31 @@ internal class MobStoreFileServiceImpl(private val context: Context) : IMobStore
             Log.w(TAG, "Directory traversal path rejected: $path")
             return null
         }
-        val candidates = listOf(
-            File(context.filesDir, "mobstore/$authority/$cleanPath"),
-            File(context.filesDir, "mobstore/${context.packageName}/$cleanPath"),
-            File(context.filesDir, "mobstore/com.google.android.gms/$cleanPath"),
-            File(context.filesDir, cleanPath.removePrefix("files/")),
-            File(context.filesDir, cleanPath)
-        )
-        for (candidate in candidates) {
-            if (candidate.exists()) return candidate
+
+        val decodedPath = try {
+            URLDecoder.decode(cleanPath, "UTF-8")
+        } catch (_: Exception) {
+            cleanPath
+        }
+
+        // Account prefix normalization: e.g. "managed/mdisync/app.revanced:user@domain/..." -> "managed/mdisync/user@domain/..."
+        val unprefixRegex = Regex("(managed/mdisync/)[^/:]+:([^/]+)(/.*)")
+        val unprefixClean = unprefixRegex.replace(cleanPath, "$1$2$3")
+        val unprefixDecoded = unprefixRegex.replace(decodedPath, "$1$2$3")
+
+        val pathVariants = listOf(cleanPath, decodedPath, unprefixClean, unprefixDecoded).distinct()
+
+        for (p in pathVariants) {
+            val candidates = listOf(
+                File(context.filesDir, "mobstore/$authority/$p"),
+                File(context.filesDir, "mobstore/${context.packageName}/$p"),
+                File(context.filesDir, "mobstore/com.google.android.gms/$p"),
+                File(context.filesDir, p.removePrefix("files/")),
+                File(context.filesDir, p)
+            )
+            for (candidate in candidates) {
+                if (candidate.exists()) return candidate
+            }
         }
 
         val baseDir = File(context.filesDir, "mobstore/$authority")
@@ -98,6 +115,14 @@ internal class MobStoreFileServiceImpl(private val context: Context) : IMobStore
                 0 -> {
                     // Mode 0: Read
                     if (!file.exists()) {
+                        if (file.name.endsWith(".lock")) {
+                            file.parentFile?.mkdirs()
+                            file.createNewFile()
+                            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                            Log.d(TAG, "openFile: created and returning read pfd for lock file $uri")
+                            callbacks.onOpenFile(Status.SUCCESS, OpenFileDescriptorResponse(pfd), metadata)
+                            return
+                        }
                         Log.d(TAG, "openFile: file not found for read: $uri")
                         callbacks.onOpenFile(Status(33500, "File not found: $uri"), null, metadata)
                         return

@@ -60,13 +60,20 @@ internal class MdiSyncServiceImpl(
         Log.d(TAG, "sync: account='$targetAccount', type=${request?.type}, tag='${options?.tag}'")
 
         try {
-            val candidates = listOf(
-                File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/$targetAccount/profilesync/public/profile_info.pb"),
-                File(context.filesDir, "managed/mdisync/$targetAccount/profilesync/public/profile_info.pb"),
-                File(context.filesDir, "managed/mdisync/0/profilesync/public/profile_info.pb"),
-                File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/0/profilesync/public/profile_info.pb"),
-                File(context.filesDir, "mobstore/com.google.android.gms/managed/mdisync/$targetAccount/profilesync/public/profile_info.pb")
-            )
+            val accountCandidates = listOf(
+                targetAccount,
+                "app.revanced:$targetAccount",
+                "com.google:$targetAccount",
+                "0"
+            ).filter { it.isNotEmpty() }.distinct()
+
+            val candidates = mutableListOf<File>()
+            for (acc in accountCandidates) {
+                candidates.add(File(context.filesDir, "mobstore/${context.packageName}/managed/mdisync/$acc/profilesync/public/profile_info.pb"))
+                candidates.add(File(context.filesDir, "managed/mdisync/$acc/profilesync/public/profile_info.pb"))
+                candidates.add(File(context.filesDir, "mobstore/com.google.android.gms/managed/mdisync/$acc/profilesync/public/profile_info.pb"))
+                candidates.add(File(context.filesDir, "mobstore/0/managed/mdisync/$acc/profilesync/public/profile_info.pb"))
+            }
             val profileFile = candidates.firstOrNull { it.exists() && it.length() > 0 }
 
             val data = if (profileFile != null) {

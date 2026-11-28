@@ -74,7 +74,12 @@ object MdiProfileGenerator {
 
         // Cache profile_info.pb to all potential paths
         try {
-            val accountTargets = listOf(accountName, "0").filter { it.isNotEmpty() }.distinct()
+            val accountTargets = listOf(
+                accountName,
+                "app.revanced:$accountName",
+                "com.google:$accountName",
+                "0"
+            ).filter { it.isNotEmpty() }.distinct()
             for (acc in accountTargets) {
                 val paths = listOf(
                     File(context.filesDir, "mobstore/$pkg/managed/mdisync/$acc/profilesync/public/profile_info.pb"),
@@ -85,6 +90,10 @@ object MdiProfileGenerator {
                 for (f in paths) {
                     f.parentFile?.mkdirs()
                     f.writeBytes(raw)
+                    val lockFile = File(f.parentFile, "${f.name}.lock")
+                    if (!lockFile.exists()) {
+                        lockFile.createNewFile()
+                    }
                 }
             }
             Log.d(TAG, "generateProfileInfo: successfully wrote profile_info.pb (${raw.size} bytes)")
@@ -109,6 +118,7 @@ object MdiProfileGenerator {
 
             val dirCandidates = listOf(
                 File(context.filesDir, "mdisync/shared/datadownload/public"),
+                File(context.filesDir, "files/mdisync/shared/datadownload/public"),
                 File(context.filesDir, "mobstore/$pkg/files/mdisync/shared/datadownload/public"),
                 File(context.filesDir, "mobstore/com.google.android.gms/files/mdisync/shared/datadownload/public"),
                 File(context.filesDir, "mobstore/$pkg/mdisync/shared/datadownload/public"),
