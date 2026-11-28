@@ -5,56 +5,31 @@
 
 package org.microg.gms.mdisync
 
-import android.accounts.Account
 import android.accounts.AccountManager
 import android.content.Context
-import android.util.Base64
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.util.Log
+import org.microg.gms.people.DatabaseHelper
 import org.microg.gms.people.PeopleManager
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.abs
 
 private const val TAG = "MdiProfileGenerator"
 
 object MdiProfileGenerator {
 
-    // Base verified stock profile_info.pb template (1375 bytes, with =mo monogram URL)
-    private const val BASE_TEMPLATE_B64 =
-        "Cs8FCswFGsEFChUxMDg3MjIwMzYwNDg3NjYyNTU5ODYSdIABp4yds540sgFHGkESFTEwODcyMjAzNjA0ODc2NjI1NTk4NiCflqib" +
-        "wI2YAyoNI2VpL3BubHZvb1RZPTABOgwIyv3t1wYQmJqwhQEIABICbWXIAQEiFTEwODcyMjAzNjA0ODc2NjI1NTk4NigAYABoAWgG" +
-        "Gl4KIRgBShUxMDg3MjIwMzYwNDg3NjYyNTU5ODZgAXgBCAEQABIMYWthc2ggc3JpcmFtIgVha2FzaCoGc3JpcmFtggEMYWthc2gg" +
-        "c3JpcmFtag1zcmlyYW0sIGFrYXNoIsABCh8YAUoVMTA4NzIyMDM2MDQ4NzY2MjU1OTg2eAEIARAAEl9odHRwczovL2xoMy5nb29n" +
-        "bGV1c2VyY29udGVudC5jb20vYS9BQ2c4b2NKeUdyUTdaa01Jb0RndXdQSjBpc1Y5WVUyYnFDdi1fZFVoMHdSSENDdy15MjQyRy0w" +
-        "az1tbxgBIjBFaFV4TURnM01qSXdNell3TkRnM05qWXlOVFU1T0RZb0FUQ1oxNXFTX19fX19fOEI4AUIGQzIxODVCSi8KHxgBShUx" +
-        "MDg3MjIwMzYwNDg3NjYyNTU5ODZ4AQgBEAASBW90aGVyGgVPdGhlclJBCh8YAUoVMTA4NzIyMDM2MDQ4NzY2MjU1OTg2YAF4ARAA" +
-        "Ehhha2FzaC5zcmlyYW1Ab3V0bG9vay5jb21IAVICCAGCA1YSFTEwODcyMjAzNjA0ODc2NjI1NTk4NhgBGAYKGxAAShUxMDg3MjIw" +
-        "MzYwNDg3NjYyNTU5ODZ4AUAAWhoKGGFrYXNoLnNyaXJhbUBvdXRsb29rLmNvbZIDIRADChsYAUoVMTA4NzIyMDM2MDQ4NzY2MjU1" +
-        "OTg2eAEYGtIBHSVFZ3dCQWdNSUNTNDBOemc1TzA4YUF3RUZCdz09KgAKAm1lEAES/AQKaGFuZHJvaWQ6Ly9jb20uZ29vZ2xlLmFu" +
-        "ZHJvaWQuZ21zL2ZpbGVzL21kaXN5bmMvc2hhcmVkL2RhdGFkb3dubG9hZC9wdWJsaWMvZGF0YWRvd25sb2FkZmlsZV8xNzg5OTk0" +
-        "Mjg0MDg5EmhhbmRyb2lkOi8vY29tLmdvb2dsZS5hbmRyb2lkLmdtcy9maWxlcy9tZGlzeW5jL3NoYXJlZC9kYXRhZG93bmxvYWQv" +
-        "cHVibGljL2RhdGFkb3dubG9hZGZpbGVfMTc4OTk5NDI4NDA5MBpoYW5kcm9pZDovL2NvbS5nb29nbGUuYW5kcm9pZC5nbXMvZmls" +
-        "ZXMvbWRpc3luYy9zaGFyZWQvZGF0YWRvd25sb2FkL3B1YmxpYy9kYXRhZG93bmxvYWRmaWxlXzE3ODk5OTQyODQwOTEiaGFuZHJv" +
-        "aWQ6Ly9jb20uZ29vZ2xlLmFuZHJvaWQuZ21zL2ZpbGVzL21kaXN5bmMvc2hhcmVkL2RhdGFkb3dubG9hZC9wdWJsaWMvZGF0YWRv" +
-        "d25sb2FkZmlsZV8xNzg5OTk0Mjg0MDkyKmhhbmRyb2lkOi8vY29tLmdvb2dsZS5hbmRyb2lkLmdtcy9maWxlcy9tZGlzeW5jL3No" +
-        "YXJlZC9kYXRhZG93bmxvYWQvcHVibGljL2RhdGFkb3dubG9hZGZpbGVfMTc4OTk5NDI4NDA5MzJoYW5kcm9pZDovL2NvbS5nb29n" +
-        "bGUuYW5kcm9pZC5nbXMvZmlsZXMvbWRpc3luYy9zaGFyZWQvZGF0YWRvd25sb2FkL3B1YmxpYy9kYXRhZG93bmxvYWRmaWxlXzE3" +
-        "ODk5OTQyODQwOTQaDAibh/TXBhCAvPnFAw=="
-
-    // Base verified stock avatar monogram image (989 bytes PNG, letter "a" on magenta circle)
-    private const val DEFAULT_AVATAR_PNG_B64 =
-        "iVBORw0KGgoAAAANSUhEUgAAAE8AAABPCAIAAAAlVg/RAAAAA3NCSVQICAjb4U/gAAAABmJLR0QAwgAYAFuEGnpwAAADg0lEQVR4" +
-        "nO2ZW0gUURjHz1zcq+64au5okuK9pUQiM1ukRIhSgooywkqiMKyHeiqQwIcgDHrogl0IIqMnLy8aFqQ9SEJ2U9GypNJNZVHXSd3V" +
-        "XVdnt4e1cVozfPlm7Xh+T+fMfLvn/2Mu55xdqpUvRmsGOtgBFIXY4guxxRdiiy/EFl+ILb4QW3whtvhCbPGF2OILscUXYosvxBZf" +
-        "1pYtq/B4jF5jyEpR8RFz41POHqvHJig5ukK2oZmJcWUFYZlJat5IqX4PKno9oxPOjz9sj5qFlk4FYlAK/OuVdOW46ehORq9ZrsDr" +
-        "nhtreN13/j50EvBrm3733Lr9Of+uoTUhpqJcRq/pPX0TNAxzMjQD7tvjLx2OLclHFOXvzv90Cs0dIzWv7I3t0z1W37xXzRsplvGf" +
-        "1SXHig6X48NXuDyw19ZUlCupugdGektvO7sH5AUxJfmJFcW0VoUQQjRlKsodfvAcLg/gDMRZzOrYiIWO19d/tSZAFSFkq24Rmjuk" +
-        "rjaJh8uDQK8to1FJt6U4M2tvbP9rmf3Z+6h92f42rVVzFvNk2yegSIC2QkvnSuaVidYeeVebYIKzDf5aam58St6lWMBIiq6lDFmp" +
-        "3PY0NlzP6DSIppQc2o8StnxxXvSBHP3GDaxRL72igwKsrSomIr2qjNuWhpjgPzII1DYk0pBRV65NlE0qotc9OOYZnfS6Zn2+xcPG" +
-        "XZvhYsgBtE29USpXnekbtl6vtze+WVqZa3sCF0MOlG1IpIHLSZe6M33DnQUV4rQbaLgVAvU4RR/csbjp8fkGbzUEXRXB2ar4cKkt" +
-        "zsyO1rctV7m+dA9QhqVA2XpdHqnNaNV/vKtkhG1JjisrBMqwFChbR1e/bBAq/uKhpTX8sTzzwwsq3ig/SNH/4VpKeNHhsQmqmIU9" +
-        "UFRhVkZdufCyy9ljZTm9YWsKl50WuikeMbTXPUdrQqQPMmFaoEgIdAayN72LPbXb36ZYhrOYOYs5oMY3Lw7da4o7s3dhi4sQa9DB" +
-        "RQK8bb5dfhywvwlAdLqGqp5ar9WKTpd0UJNggosEu6DrPlJpq24J2OUghHzzoqPz++ezdwYqaxFCnpEJ6ZQW0laJ3xwRQjEn8kMz" +
-        "EliDDiFq1ibYm95OtX9RYNwAFLJdJayKrYliEFt8Ibb4QmzxhdjiC7HFF2KLL8QWX4gtvhBbfCG2+EJs8YXY4svasv0Fcu/6ROQF" +
-        "PhMAAAAASUVORK5CYII="
+    // Google Material Avatar 20 Colors
+    private val GOOGLE_PALETTE = listOf(
+        "C2185B", "D81B60", "8E24AA", "5E35B1", "3949AB",
+        "1E88E5", "039BE5", "00ACC1", "00897B", "43A047",
+        "7CB342", "C0CA33", "FDD835", "FFB300", "FB8C00",
+        "F4511E", "6D4C41", "757575", "546E7A", "E53935"
+    )
 
     private val DATADOWNLOAD_FILES = listOf(
         "datadownloadfile_1789994284089",
@@ -65,12 +40,115 @@ object MdiProfileGenerator {
         "datadownloadfile_1789994284094"
     )
 
+    private data class AccountProfile(
+        val gaiaId: String,
+        val displayName: String,
+        val givenName: String,
+        val familyName: String,
+        val avatarUrl: String,
+        val hexColor: String
+    )
+
+    private fun getPaletteColor(accountName: String): String {
+        val hash = abs(accountName.hashCode())
+        return GOOGLE_PALETTE[hash % GOOGLE_PALETTE.size]
+    }
+
+    private fun resolveAccountProfile(context: Context, accountName: String): AccountProfile {
+        var gaiaId: String? = null
+        var displayName: String? = null
+        var givenName: String? = null
+        var familyName: String? = null
+        var avatarUrl: String? = null
+
+        // 1. Query pluscontacts.db for real Google account metadata
+        try {
+            val dbHelper = DatabaseHelper(context)
+            val cursor = dbHelper.getOwner(accountName)
+            if (cursor != null) {
+                if (cursor.moveToNext()) {
+                    val idxGaia = cursor.getColumnIndex("gaia_id")
+                    if (idxGaia >= 0 && !cursor.isNull(idxGaia)) gaiaId = cursor.getString(idxGaia)
+                    val idxName = cursor.getColumnIndex("display_name")
+                    if (idxName >= 0 && !cursor.isNull(idxName)) displayName = cursor.getString(idxName)
+                    val idxGiven = cursor.getColumnIndex("given_name")
+                    if (idxGiven >= 0 && !cursor.isNull(idxGiven)) givenName = cursor.getString(idxGiven)
+                    val idxFamily = cursor.getColumnIndex("family_name")
+                    if (idxFamily >= 0 && !cursor.isNull(idxFamily)) familyName = cursor.getString(idxFamily)
+                    val idxAvatar = cursor.getColumnIndex("avatar")
+                    if (idxAvatar >= 0 && !cursor.isNull(idxAvatar)) avatarUrl = cursor.getString(idxAvatar)
+                }
+                cursor.close()
+            }
+            dbHelper.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error querying DatabaseHelper for $accountName", e)
+        }
+
+        // 2. Query AccountManager userData fallbacks
+        if (gaiaId.isNullOrEmpty()) {
+            try {
+                val am = AccountManager.get(context)
+                val acc = am.accounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
+                if (acc != null) {
+                    gaiaId = am.getUserData(acc, "GoogleUserId") ?: am.getUserData(acc, "accountId")
+                }
+            } catch (_: Exception) {}
+        }
+        if (gaiaId.isNullOrEmpty()) {
+            gaiaId = (100000000000000000000L + (abs(accountName.hashCode().toLong()) % 9000000000000000000L)).toString()
+        }
+
+        if (displayName.isNullOrEmpty()) {
+            val localPart = accountName.substringBefore('@').replace('.', ' ')
+            displayName = localPart.split(" ").filter { it.isNotEmpty() }
+                .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        }
+        if (givenName.isNullOrEmpty()) {
+            givenName = displayName.substringBefore(' ')
+        }
+        if (familyName.isNullOrEmpty()) {
+            familyName = displayName.substringAfter(' ', "")
+        }
+        val hexColor = getPaletteColor(accountName)
+        if (avatarUrl.isNullOrEmpty()) {
+            avatarUrl = "https://lh3.googleusercontent.com/a/default-user=mo"
+        }
+
+        return AccountProfile(gaiaId, displayName, givenName, familyName, avatarUrl, hexColor)
+    }
+
+    private fun renderMonogramBitmap(initial: String, hexColor: String): ByteArray {
+        val size = 120
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        paint.color = Color.parseColor("#$hexColor")
+        paint.style = Paint.Style.FILL
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+
+        paint.color = Color.WHITE
+        paint.textSize = size * 0.52f
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        paint.textAlign = Paint.Align.CENTER
+
+        val metrics = paint.fontMetrics
+        val baseline = (size / 2f) - (metrics.ascent + metrics.descent) / 2f
+        canvas.drawText(initial.uppercase(), size / 2f, baseline, paint)
+
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
+
     fun generateProfileInfo(context: Context, accountName: String): ByteArray {
-        val raw = Base64.decode(BASE_TEMPLATE_B64, Base64.DEFAULT)
+        val profile = resolveAccountProfile(context, accountName)
+        val raw = buildDynamicProfileInfo(accountName, profile)
         val pkg = context.packageName
 
-        // Write downloaded avatar files so MobStore can serve them to Google Photos
-        writeAvatarFiles(context, pkg, accountName)
+        // Write downloaded or dynamically rendered avatar files so MobStore can serve them
+        writeAvatarFiles(context, pkg, accountName, profile)
 
         // Cache profile_info.pb to all potential paths
         try {
@@ -96,7 +174,7 @@ object MdiProfileGenerator {
                     }
                 }
             }
-            Log.d(TAG, "generateProfileInfo: successfully wrote profile_info.pb (${raw.size} bytes)")
+            Log.d(TAG, "generateProfileInfo: successfully generated and cached profile_info.pb for $accountName (${raw.size} bytes, gaia=${profile.gaiaId})")
         } catch (e: Exception) {
             Log.w(TAG, "generateProfileInfo: failed to cache profile_info.pb", e)
         }
@@ -104,16 +182,17 @@ object MdiProfileGenerator {
         return raw
     }
 
-    private fun writeAvatarFiles(context: Context, pkg: String, accountName: String) {
+    private fun writeAvatarFiles(context: Context, pkg: String, accountName: String, profile: AccountProfile) {
         try {
             val cachedAvatar = if (accountName.isNotEmpty()) {
                 PeopleManager.getOwnerAvatarFile(context, accountName, false)
             } else null
 
-            val avatarBytes = if (cachedAvatar != null && cachedAvatar.exists()) {
+            val avatarBytes = if (cachedAvatar != null && cachedAvatar.exists() && cachedAvatar.length() > 0) {
                 cachedAvatar.readBytes()
             } else {
-                Base64.decode(DEFAULT_AVATAR_PNG_B64, Base64.DEFAULT)
+                val initial = (profile.displayName.takeIf { it.isNotEmpty() } ?: accountName).trim().firstOrNull()?.toString() ?: "A"
+                renderMonogramBitmap(initial, profile.hexColor)
             }
 
             val dirCandidates = listOf(
@@ -129,14 +208,183 @@ object MdiProfileGenerator {
                 dir.mkdirs()
                 for (fileName in DATADOWNLOAD_FILES) {
                     val file = File(dir, fileName)
-                    if (!file.exists()) {
+                    if (!file.exists() || file.length() == 0L) {
                         file.writeBytes(avatarBytes)
                     }
                 }
             }
-            Log.d(TAG, "writeAvatarFiles: successfully initialized avatar datadownload files")
+            Log.d(TAG, "writeAvatarFiles: successfully initialized avatar datadownload files (${avatarBytes.size} bytes)")
         } catch (e: Exception) {
             Log.w(TAG, "writeAvatarFiles: failed to write avatar files", e)
         }
+    }
+
+    private fun buildDynamicProfileInfo(accountName: String, profile: AccountProfile): ByteArray {
+        val gaiaId = profile.gaiaId
+        val name = profile.displayName
+        val first = profile.givenName
+        val last = profile.familyName
+        val email = accountName
+        val avatarUrl = profile.avatarUrl
+        val hexColor = profile.hexColor
+
+        // Name Proto (Field 3)
+        val mName = ProtoWriter().apply {
+            writeInt32(3, 1)
+            writeString(9, gaiaId)
+            writeInt32(12, 1)
+            writeInt32(15, 1)
+            writeInt32(1, 1)
+            writeInt32(2, 0)
+        }
+        val pName = ProtoWriter().apply {
+            writeMessage(1, mName)
+            writeString(2, name)
+            writeString(4, first)
+            writeString(5, last)
+            writeString(16, name)
+            writeString(13, if (last.isNotEmpty()) "$last, $first" else name)
+        }
+
+        // Photo Proto (Field 4)
+        val mPhoto = ProtoWriter().apply {
+            writeInt32(3, 1)
+            writeString(9, gaiaId)
+            writeInt32(15, 1)
+            writeInt32(1, 1)
+            writeInt32(2, 0)
+        }
+        val pPhoto = ProtoWriter().apply {
+            writeMessage(1, mPhoto)
+            writeString(2, avatarUrl)
+            writeInt32(3, 1)
+            writeInt32(7, 1)
+            writeString(8, hexColor)
+        }
+
+        // Email Proto (Field 10)
+        val mEmail = ProtoWriter().apply {
+            writeInt32(3, 1)
+            writeString(9, gaiaId)
+            writeInt32(12, 1)
+            writeInt32(15, 1)
+            writeInt32(2, 0)
+        }
+        val pEmail = ProtoWriter().apply {
+            writeMessage(1, mEmail)
+            writeString(2, email)
+            writeInt32(9, 1)
+            val emailSub = ProtoWriter().apply { writeInt32(1, 1) }
+            writeMessage(10, emailSub)
+        }
+
+        // Person Data
+        val person = ProtoWriter().apply {
+            writeString(1, gaiaId)
+            val meta2 = ProtoWriter().apply {
+                writeInt64(16, System.currentTimeMillis())
+                val meta2Sub = ProtoWriter().apply {
+                    val meta2SubInner = ProtoWriter().apply {
+                        writeString(2, gaiaId)
+                        writeInt64(4, System.currentTimeMillis() * 1000)
+                        writeInt32(6, 1)
+                    }
+                    writeMessage(3, meta2SubInner)
+                    writeString(2, "me")
+                }
+                writeMessage(22, meta2Sub)
+                writeInt32(25, 1)
+                writeString(4, gaiaId)
+                writeInt32(5, 0)
+                writeInt32(12, 0)
+                writeInt32(13, 1)
+                writeInt32(13, 6)
+            }
+            writeMessage(2, meta2)
+            writeMessage(3, pName)
+            writeMessage(4, pPhoto)
+            writeMessage(10, pEmail)
+        }
+
+        val pContainer = ProtoWriter().apply {
+            writeMessage(3, person)
+            writeBytes(5, byteArrayOf())
+            writeString(1, "me")
+            writeInt32(2, 1)
+        }
+
+        val rootF1 = ProtoWriter().apply {
+            writeMessage(1, pContainer)
+        }
+
+        val root = ProtoWriter().apply {
+            writeMessage(1, rootF1)
+
+            // Field 2: URIs
+            val f2 = ProtoWriter().apply {
+                DATADOWNLOAD_FILES.forEachIndexed { idx, fname ->
+                    writeString(idx + 1, "android://com.google.android.gms/files/mdisync/shared/datadownload/public/$fname")
+                }
+            }
+            writeMessage(2, f2)
+
+            // Field 3: Timestamp
+            val f3 = ProtoWriter().apply {
+                val nowSec = (System.currentTimeMillis() / 1000).toInt()
+                writeInt32(1, nowSec)
+                writeInt32(2, 0)
+            }
+            writeMessage(3, f3)
+        }
+
+        return root.toByteArray()
+    }
+
+    private class ProtoWriter {
+        private val stream = ByteArrayOutputStream()
+
+        fun writeVarint(value: Long) {
+            var v = value
+            while (v and 0x7FL.inv() != 0L) {
+                stream.write(((v and 0x7F) or 0x80).toInt())
+                v = v ushr 7
+            }
+            stream.write((v and 0x7F).toInt())
+        }
+
+        fun writeTag(fieldNumber: Int, wireType: Int) {
+            writeVarint(((fieldNumber shl 3) or wireType).toLong())
+        }
+
+        fun writeInt32(fieldNumber: Int, value: Int) {
+            writeTag(fieldNumber, 0)
+            writeVarint(value.toLong())
+        }
+
+        fun writeInt64(fieldNumber: Int, value: Long) {
+            writeTag(fieldNumber, 0)
+            writeVarint(value)
+        }
+
+        fun writeString(fieldNumber: Int, value: String?) {
+            if (value.isNullOrEmpty()) return
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            writeTag(fieldNumber, 2)
+            writeVarint(bytes.size.toLong())
+            stream.write(bytes)
+        }
+
+        fun writeBytes(fieldNumber: Int, bytes: ByteArray?) {
+            if (bytes == null || bytes.isEmpty()) return
+            writeTag(fieldNumber, 2)
+            writeVarint(bytes.size.toLong())
+            stream.write(bytes)
+        }
+
+        fun writeMessage(fieldNumber: Int, writer: ProtoWriter) {
+            writeBytes(fieldNumber, writer.toByteArray())
+        }
+
+        fun toByteArray(): ByteArray = stream.toByteArray()
     }
 }

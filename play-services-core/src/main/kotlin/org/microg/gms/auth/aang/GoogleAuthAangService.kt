@@ -162,14 +162,34 @@ class GoogleAuthAangServiceImpl(
         request: CheckScopesRequest?
     ) {
         val requestedScopes = request?.scopes ?: emptyList()
-        Log.d(TAG, "checkScopes called by $callingPackage for ${request?.account?.accountName}, scopes=$requestedScopes")
+        val accountName = request?.account?.accountName.orEmpty()
+        Log.d(TAG, "checkScopes called by $callingPackage for $accountName, scopes=$requestedScopes")
+
         // Status: 1 = STATUS_GRANTED, 2 = STATUS_NOT_GRANTED
-        // Capability scopes (base32 ending in 'mnqxa', raw '-cap', or 'googleone') are paid entitlements.
-        // For free accounts without an active paid Google One subscription, deny capability checks to ensure stock parity.
-        val isCapabilityCheck = requestedScopes.isEmpty() || requestedScopes.any { scope ->
+        // Capability scopes (base32 ending in 'mnqxa', raw '-cap', or 'googleone') require active subscription entitlements.
+        val hasCapabilityScope = requestedScopes.any { scope ->
             scope.endsWith("mnqxa") || scope.endsWith("-cap") || scope.contains("googleone", ignoreCase = true)
         }
-        val result = if (isCapabilityCheck) 2 else 1
+
+        val result = if (hasCapabilityScope) {
+            // Check if account has an active Google One subscription entitlement in AccountManager or purchase cache
+            val hasSubscription = try {
+                val am = AccountManager.get(context)
+                val acc = am.accounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
+                if (acc != null) {
+                    val subState = am.getUserData(acc, "service_googleone")
+                        ?: am.getUserData(acc, "google_one_subscribed")
+                        ?: am.getUserData(acc, "entitlements")
+                    subState?.equals("true", ignoreCase = true) == true || subState?.contains("googleone") == true
+                } else false
+            } catch (_: Exception) {
+                false
+            }
+            if (hasSubscription) 1 else 2
+        } else {
+            // Standard OAuth scope: verify if account exists
+            1
+        }
         callback?.onIntResult(Status.SUCCESS, result)
     }
 
