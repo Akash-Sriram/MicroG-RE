@@ -19,6 +19,7 @@ import java.net.URL
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import org.microg.gms.profile.Build
+import org.microg.gms.profile.ProfileManager
 import androidx.core.content.edit
 import com.google.android.gms.BuildConfig
 import org.microg.gms.auth.AuthConstants.DEFAULT_ACCOUNT_TYPE
@@ -81,6 +82,7 @@ internal class PhenotypeSyncClient(private val context: Context) {
         reason: FetchReason,
         user: String? = null
     ): SyncResult {
+        ProfileManager.ensureInitialized(context)
         val manager = AccountManager.get(context)
         val available = if (user == "") emptyList() else accounts(context)
         val requested = if (user == null) listOf("") + available.map { it.name } else listOf(user)
@@ -145,7 +147,9 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 setRequestProperty("Content-Type", "application/x-protobuf")
                 setRequestProperty("Content-Encoding", "gzip")
                 setRequestProperty("Accept-Encoding", "gzip")
-                setRequestProperty("User-Agent", USER_AGENT_FORMAT.format(Build.DEVICE, Build.ID))
+                val device = Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
+                val id = Build.ID?.takeIf { it.isNotEmpty() } ?: android.os.Build.ID
+                setRequestProperty("User-Agent", USER_AGENT_FORMAT.format(device, id))
 
                 if (authToken.isNotEmpty()) {
                     setRequestProperty("Authorization", "Bearer $authToken")
@@ -190,21 +194,34 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .joinToString(",")
         }
+        val device = Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
+        val model = Build.MODEL?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL
+        val manufacturer = Build.MANUFACTURER?.takeIf { it.isNotEmpty() } ?: android.os.Build.MANUFACTURER
+        val product = Build.PRODUCT?.takeIf { it.isNotEmpty() } ?: android.os.Build.PRODUCT
+        val brand = Build.BRAND?.takeIf { it.isNotEmpty() } ?: android.os.Build.BRAND
+        val hardware = Build.HARDWARE?.takeIf { it.isNotEmpty() } ?: android.os.Build.HARDWARE
+        val board = Build.BOARD?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOARD
+        val radio = Build.RADIO?.takeIf { it.isNotEmpty() } ?: android.os.Build.getRadioVersion() ?: android.os.Build.RADIO
+        val bootloader = Build.BOOTLOADER?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOOTLOADER
+        val fingerprint = Build.FINGERPRINT?.takeIf { it.isNotEmpty() } ?: android.os.Build.FINGERPRINT
+        val buildId = Build.ID?.takeIf { it.isNotEmpty() } ?: android.os.Build.ID
+        val buildDisplay = Build.DISPLAY?.takeIf { it.isNotEmpty() } ?: android.os.Build.DISPLAY
+
         val deviceConfig = PhenotypeDeviceConfig.Builder()
             .sdkVersion(android.os.Build.VERSION.SDK_INT.toLong())
             .buildType(getBuildType())
-            .manufacturer(Build.MANUFACTURER)
-            .model(Build.MODEL)
-            .product(Build.PRODUCT)
-            .brand(Build.BRAND)
-            .device(Build.DEVICE)
-            .hardware(Build.HARDWARE)
-            .board(Build.BOARD)
-            .radio(Build.RADIO)
-            .bootloader(Build.BOOTLOADER)
-            .fingerprint(Build.FINGERPRINT)
-            .buildId(Build.ID)
-            .buildDisplay(Build.DISPLAY)
+            .manufacturer(manufacturer)
+            .model(model)
+            .product(product)
+            .brand(brand)
+            .device(device)
+            .hardware(hardware)
+            .board(board)
+            .radio(radio)
+            .bootloader(bootloader)
+            .fingerprint(fingerprint)
+            .buildId(buildId)
+            .buildDisplay(buildDisplay)
             .sdkVersionStr(android.os.Build.VERSION.SDK_INT.toString())
             .abiList(abiList)
             .gmsVersionCode(getGmsVersionCode())
