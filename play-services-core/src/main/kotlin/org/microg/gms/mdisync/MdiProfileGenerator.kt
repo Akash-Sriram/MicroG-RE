@@ -96,7 +96,8 @@ object MdiProfileGenerator {
             } catch (_: Exception) {}
         }
         if (gaiaId.isNullOrEmpty()) {
-            gaiaId = (100000000000000000000L + (abs(accountName.hashCode().toLong()) % 9000000000000000000L)).toString()
+            val hash = abs(accountName.hashCode().toLong())
+            gaiaId = "10" + String.format(java.util.Locale.US, "%018d", hash)
         }
 
         if (displayName.isNullOrEmpty()) {
