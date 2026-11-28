@@ -168,13 +168,12 @@ class GoogleAuthAangServiceImpl(
         Log.d(TAG, "checkScopes called by $callingPackage for $accountName, scopes=$requestedScopes")
 
         // Status: 1 = STATUS_GRANTED, 2 = STATUS_NOT_GRANTED
-        // Capability scopes (base32 ending in 'mnqxa', raw '-cap', or 'googleone') require active subscription entitlements.
-        val hasCapabilityScope = requestedScopes.any { scope ->
-            scope.endsWith("mnqxa") || scope.endsWith("-cap") || scope.contains("googleone", ignoreCase = true)
+        // Explicit Google One paid subscription scopes require active subscription entitlements.
+        val isExplicitSubscription = requestedScopes.any { scope ->
+            scope.contains("googleone", ignoreCase = true) || scope.contains("subscription", ignoreCase = true)
         }
 
-        val result = if (hasCapabilityScope) {
-            // Check if account has an active Google One subscription entitlement in AccountManager or purchase cache
+        val result = if (isExplicitSubscription) {
             val hasSubscription = try {
                 val am = AccountManager.get(context)
                 val acc = am.accounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
@@ -189,7 +188,8 @@ class GoogleAuthAangServiceImpl(
             }
             if (hasSubscription) 1 else 2
         } else {
-            // Standard OAuth scope: verify if account exists
+            // Standard OAuth and feature capability scopes (e.g. magic_eraser 2520, ninjask 2523, mochi 2521)
+            // are granted natively to all Google accounts.
             1
         }
         callback?.onIntResult(Status.SUCCESS, result)
