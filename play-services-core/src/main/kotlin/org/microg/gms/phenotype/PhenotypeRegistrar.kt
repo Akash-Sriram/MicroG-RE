@@ -133,8 +133,11 @@ internal object PhenotypeRegistrar {
             }
         }
         val database = PhenotypeDatabase.getInstance(context)
-        for (owner in database.getResourceRegistrationOwners() - packages.keys) {
-            unregisterStaleResources(database, owner, emptySet())
+        val installedNormalized = packages.keys.map { resolveTargetGooglePackage(it) }.toSet() + packages.keys
+        for (owner in database.getResourceRegistrationOwners()) {
+            if (owner !in installedNormalized && unresolveTargetGooglePackage(owner).none { it in packages.keys }) {
+                unregisterStaleResources(database, owner, emptySet())
+            }
         }
         if (triggerSync && reason != FetchReason.UNSPECIFIED) PhenotypeSyncDebouncer.trigger(context, reason)
     }
@@ -148,9 +151,17 @@ internal object PhenotypeRegistrar {
             val resources = if (infos.any { it != null && it.registrationSource != RegistrationSource.RESOURCE.value }) {
                 buildMap {
                     for (owner in owners) {
-                        val info = try {
-                            context.packageManager.getPackageInfo(owner, PackageManager.GET_META_DATA)
-                        } catch (_: PackageManager.NameNotFoundException) {
+                        val candidates = unresolveTargetGooglePackage(owner)
+                        var info: PackageInfo? = null
+                        for (candidate in candidates) {
+                            try {
+                                info = context.packageManager.getPackageInfo(candidate, PackageManager.GET_META_DATA)
+                                break
+                            } catch (_: PackageManager.NameNotFoundException) {
+                                continue
+                            }
+                        }
+                        if (info == null) {
                             throw PhenotypeException(PhenotypeStatusCode.INVALID_ARGUMENT, "Registration APK not found")
                         }
                         for (entry in reader.readRegistrations(info)) {

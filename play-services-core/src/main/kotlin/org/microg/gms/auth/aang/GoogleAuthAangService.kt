@@ -247,7 +247,11 @@ class GoogleAuthAangServiceImpl(
     }
 
     companion object {
-        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403")
+        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf(
+            "1626", "1627", "1664", "2403",
+            "2519", "2520", "2521", "2522", "2523",
+            "3545", "3628"
+        )
 
         private fun decodeBase32(input: String): String? {
             val clean = input.trim().lowercase().removeSuffix("=")

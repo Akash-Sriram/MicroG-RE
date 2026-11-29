@@ -1198,13 +1198,19 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         deleteDeviceProtectedPackageState(packages, unregister = false)
     }
 
-    fun getFlags(packageName: String, version: Long, user: String = "", committed: Int = 0): List<Flag> =
-        readFlags(
+    fun getFlags(packageName: String, version: Long, user: String = "", committed: Int = 0): List<Flag> {
+        val flags = readFlags(
             TABLE_FLAGS,
-            "$COL_PACKAGE_NAME = ? AND $COL_VERSION = ? AND $COL_USER = ? AND $COL_COMMITTED = ?",
+            "$COL_PACKAGE_NAME = ? AND $COL_VERSION <= ? AND $COL_USER = ? AND $COL_COMMITTED = ?",
             arrayOf(packageName, version.toString(), user, committed.toString()),
-            COL_NAME
+            "$COL_VERSION ASC, $COL_NAME ASC"
         )
+        val deduplicated = linkedMapOf<Pair<Int, String?>, Flag>()
+        for (flag in flags) {
+            deduplicated[flag.flagType to flag.name] = flag
+        }
+        return deduplicated.values.toList()
+    }
 
     private fun parseFlagFromCursor(cursor: Cursor): Flag? {
         val flagType = cursor.getInt(0)
@@ -2077,10 +2083,11 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     """
                     INSERT OR REPLACE INTO $TABLE_FLAGS ($COL_PACKAGE_NAME, $COL_VERSION, $COL_FLAG_TYPE, $COL_PARTITION_ID,
                         $COL_USER, $COL_NAME, $COL_INT_VAL, $COL_BOOL_VAL, $COL_FLOAT_VAL, $COL_STRING_VAL, $COL_EXTENSION_VAL, $COL_COMMITTED)
-                    SELECT $COL_PACKAGE_NAME, $COL_VERSION, $COL_FLAG_TYPE, $COL_PARTITION_ID,
+                    SELECT $COL_PACKAGE_NAME, ?, $COL_FLAG_TYPE, $COL_PARTITION_ID,
                         $COL_USER, $COL_NAME, $COL_INT_VAL, $COL_BOOL_VAL, $COL_FLOAT_VAL, $COL_STRING_VAL, $COL_EXTENSION_VAL, 1
-                    FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ? AND $COL_VERSION = ? AND $COL_USER = '' AND $COL_COMMITTED = 0
-                """.trimIndent(), arrayOf(packageName, token.version.toString())
+                    FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ? AND $COL_VERSION <= ? AND $COL_USER = '' AND $COL_COMMITTED = 0
+                    ORDER BY $COL_VERSION ASC
+                """.trimIndent(), arrayOf(token.version.toString(), packageName, token.version.toString())
                 )
             } else {
                 db.delete(TABLE_FLAGS, "$COL_PACKAGE_NAME = ? AND $COL_USER = ? AND $COL_COMMITTED = 1", arrayOf(packageName, token.user))
@@ -2088,10 +2095,11 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     """
                     INSERT OR REPLACE INTO $TABLE_FLAGS ($COL_PACKAGE_NAME, $COL_VERSION, $COL_FLAG_TYPE, $COL_PARTITION_ID,
                         $COL_USER, $COL_NAME, $COL_INT_VAL, $COL_BOOL_VAL, $COL_FLOAT_VAL, $COL_STRING_VAL, $COL_EXTENSION_VAL, $COL_COMMITTED)
-                    SELECT $COL_PACKAGE_NAME, $COL_VERSION, $COL_FLAG_TYPE, $COL_PARTITION_ID,
+                    SELECT $COL_PACKAGE_NAME, ?, $COL_FLAG_TYPE, $COL_PARTITION_ID,
                         $COL_USER, $COL_NAME, $COL_INT_VAL, $COL_BOOL_VAL, $COL_FLOAT_VAL, $COL_STRING_VAL, $COL_EXTENSION_VAL, 1
-                    FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ? AND $COL_VERSION = ? AND $COL_USER = ? AND $COL_COMMITTED = 0
-                """.trimIndent(), arrayOf(packageName, token.version.toString(), token.user)
+                    FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ? AND $COL_VERSION <= ? AND $COL_USER = ? AND $COL_COMMITTED = 0
+                    ORDER BY $COL_VERSION ASC
+                """.trimIndent(), arrayOf(token.version.toString(), packageName, token.version.toString(), token.user)
                 )
             }
             db.delete(TABLE_FLAG_OVERRIDES, "$COL_PACKAGE_NAME = ? AND $COL_USER = ? AND $COL_COMMITTED = 1", arrayOf(packageName, token.user))

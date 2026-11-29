@@ -54,43 +54,52 @@ internal class PhenotypeResourceReader(context: Context) {
     }
 
     fun readBaselineCl(packageName: String): Long {
-        try {
-            val services = packageManager.queryIntentServices(
-                Intent("com.google.android.build.data.Properties").setPackage(packageName), RESOURCE_FLAGS
-            )
-            if (services.isEmpty()) return -1L
-            if (services.size != 1) throw IOException("Ambiguous build data service")
-            val resourceId = services.single().serviceInfo?.metaData
-                ?.getInt("com.google.android.build.data.properties") ?: 0
-            if (resourceId == 0) return -1L
-            return packageManager.getResourcesForApplication(packageName).openRawResource(resourceId).use {
-                AndroidBuildDataProperties.ADAPTER.decode(it).baselineCl ?: -1L
+        for (pkg in unresolveTargetGooglePackage(packageName)) {
+            try {
+                val services = packageManager.queryIntentServices(
+                    Intent("com.google.android.build.data.Properties").setPackage(pkg), RESOURCE_FLAGS
+                )
+                if (services.isEmpty()) continue
+                if (services.size != 1) throw IOException("Ambiguous build data service")
+                val resourceId = services.single().serviceInfo?.metaData
+                    ?.getInt("com.google.android.build.data.properties") ?: 0
+                if (resourceId == 0) continue
+                return packageManager.getResourcesForApplication(pkg).openRawResource(resourceId).use {
+                    AndroidBuildDataProperties.ADAPTER.decode(it).baselineCl ?: -1L
+                }
+            } catch (_: PackageManager.NameNotFoundException) {
+                continue
             }
-        } catch (_: PackageManager.NameNotFoundException) {
-            return -1L
         }
+        return -1L
     }
 
     fun readRegistrations(packageInfo: PackageInfo): List<DeclarativeRegistration> =
         readRegistrations(packageInfo, binaryResources(packageInfo.packageName))
 
     fun readRegistration(androidPackage: String, configPackage: String): DeclarativeRegistration? {
-        try {
-            val namespace = configPackage.substringBefore('#')
-            val info = packageManager.getPackageInfo(androidPackage, PackageManager.GET_META_DATA)
-            val binary = binaryResources(androidPackage)
-            val ids = binary[namespace]
-            if (ids != null) {
-                return readBinary(
-                    packageManager.getResourcesForApplication(androidPackage), info,
-                    namespace, ids, computeBaselineCl(androidPackage)
-                )
+        for (pkg in unresolveTargetGooglePackage(androidPackage)) {
+            try {
+                val namespace = configPackage.substringBefore('#')
+                val info = packageManager.getPackageInfo(pkg, PackageManager.GET_META_DATA)
+                val binary = binaryResources(pkg)
+                val ids = binary[namespace]
+                if (ids != null) {
+                    return readBinary(
+                        packageManager.getResourcesForApplication(pkg), info,
+                        namespace, ids, computeBaselineCl(pkg)
+                    )
+                }
+                val match = readRegistrations(info, binary).firstOrNull { it.configPackage == configPackage }
+                if (match != null) return match
+            } catch (_: PackageManager.NameNotFoundException) {
+                continue
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to read registration for $pkg", e)
+                return null
             }
-            return readRegistrations(info, binary).firstOrNull { it.configPackage == configPackage }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to read registration for $androidPackage", e)
-            return null
         }
+        return null
     }
 
     private fun readRegistrations(
@@ -159,7 +168,7 @@ internal class PhenotypeResourceReader(context: Context) {
         }
         val version = registration.version?.takeUnless { it == 0 }
         return registration.copy(
-            configPackage = configPackage, androidPackage = info.packageName, field10 = null,
+            configPackage = configPackage, androidPackage = resolveTargetGooglePackage(info.packageName), field10 = null,
             version = version, versionCode = registration.versionCode
                 ?: if (version == null) PackageInfoCompat.getLongVersionCode(info) else null, baselineCl = baselineCl,
             registrationFormat = DeclarativeRegistration.Format.BINARY, heterodyneInfo = heterodyneInfo
@@ -215,7 +224,7 @@ internal class PhenotypeResourceReader(context: Context) {
         if (builder.version == null || builder.version == 0) {
             builder.version(null).versionCode(PackageInfoCompat.getLongVersionCode(info))
         }
-        return builder.androidPackage(info.packageName).registrationSource(RegistrationSource.RESOURCE)
+        return builder.androidPackage(resolveTargetGooglePackage(info.packageName)).registrationSource(RegistrationSource.RESOURCE)
             .registrationFormat(DeclarativeRegistration.Format.XML).baselineCl(baselineCl).build()
     }
 
