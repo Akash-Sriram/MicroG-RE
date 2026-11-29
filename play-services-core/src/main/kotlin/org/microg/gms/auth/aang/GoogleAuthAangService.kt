@@ -33,6 +33,8 @@ import kotlinx.coroutines.withContext
 import org.microg.gms.BaseService
 import org.microg.gms.auth.AuthConstants
 import org.microg.gms.auth.AuthManager
+import org.microg.gms.auth.capabilities.CapabilityStore
+import org.microg.gms.auth.capabilities.UserDataKeys
 import org.microg.gms.common.GmsService
 
 private const val TAG = "GmsAuthAangSvc"
@@ -167,32 +169,73 @@ class GoogleAuthAangServiceImpl(
         val accountName = request?.account?.accountName.orEmpty()
         Log.d(TAG, "checkScopes called by $callingPackage for $accountName, scopes=$requestedScopes")
 
-        // Status: 1 = STATUS_GRANTED, 2 = STATUS_NOT_GRANTED
-        // Explicit Google One paid subscription scopes require active subscription entitlements.
-        val isExplicitSubscription = requestedScopes.any { scope ->
-            scope.contains("googleone", ignoreCase = true) || scope.contains("subscription", ignoreCase = true)
-        }
+        try {
+            val am = AccountManager.get(context)
+            val allAccounts = (am.getAccountsByType(AuthConstants.DEFAULT_ACCOUNT_TYPE).toList() +
+                    am.getAccountsByType("com.google").toList()).distinctBy { it.name }
+            val account = allAccounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
+                ?: allAccounts.firstOrNull()
 
-        val result = if (isExplicitSubscription) {
-            val hasSubscription = try {
-                val am = AccountManager.get(context)
-                val acc = am.accounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
-                if (acc != null) {
-                    val subState = am.getUserData(acc, "service_googleone")
-                        ?: am.getUserData(acc, "google_one_subscribed")
-                        ?: am.getUserData(acc, "entitlements")
-                    subState?.equals("true", ignoreCase = true) == true || subState?.contains("googleone") == true
-                } else false
-            } catch (_: Exception) {
-                false
+            val services = if (account != null) {
+                am.getUserData(account, UserDataKeys.SERVICES)
+                    ?.split(',')
+                    ?.map { it.trim().lowercase() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet()
+                    .orEmpty()
+            } else {
+                emptySet()
             }
-            if (hasSubscription) 1 else 2
-        } else {
-            // Standard OAuth and feature capability scopes (e.g. magic_eraser 2520, ninjask 2523, mochi 2521)
-            // are granted natively to all Google accounts.
-            1
+
+            val hasGoogleOneSubscription = services.contains("googleone") ||
+                    services.contains("cloudstorage") ||
+                    services.contains("g1_member") ||
+                    (account != null && (
+                        am.getUserData(account, "service_googleone")?.equals("true", ignoreCase = true) == true ||
+                        am.getUserData(account, "google_one_subscribed")?.equals("true", ignoreCase = true) == true ||
+                        am.getUserData(account, "entitlements")?.contains("googleone", ignoreCase = true) == true
+                    ))
+
+            val cachedState = if (account != null) CapabilityStore.read(am, account) else null
+
+            var allGranted = true
+            for (scope in requestedScopes) {
+                // 1. Direct match in local cache
+                if (cachedState != null && cachedState.isValidCache) {
+                    if (cachedState.disabled.contains(scope)) {
+                        allGranted = false
+                        break
+                    }
+                    if (cachedState.enabled.contains(scope)) {
+                        continue
+                    }
+                }
+
+                // 2. Decode Base32 capability token (e.g. "ge3denrnmnqxa" -> "1626-cap")
+                val decoded = decodeBase32(scope)
+                val isSubscription = isSubscriptionScope(scope, decoded)
+
+                if (isSubscription) {
+                    if (!hasGoogleOneSubscription) {
+                        allGranted = false
+                        break
+                    }
+                } else {
+                    // Standard feature capability or general scope: granted for valid authenticated accounts
+                    if (account == null) {
+                        allGranted = false
+                        break
+                    }
+                }
+            }
+
+            val result = if (allGranted) 1 else 2
+            Log.d(TAG, "checkScopes result=$result (hasGoogleOne=$hasGoogleOneSubscription) for scopes=$requestedScopes")
+            callback?.onIntResult(Status.SUCCESS, result)
+        } catch (e: Exception) {
+            Log.w(TAG, "checkScopes error", e)
+            callback?.onIntResult(Status.SUCCESS, 2)
         }
-        callback?.onIntResult(Status.SUCCESS, result)
     }
 
     override fun embeddedReauth(
@@ -201,5 +244,50 @@ class GoogleAuthAangServiceImpl(
     ) {
         Log.d(TAG, "embeddedReauth called by $callingPackage for ${request?.accountName}")
         callback?.onEmbeddedReauthCompleted(Status.SUCCESS, EmbeddedReauthResult(AccountEventDetails(true, false)))
+    }
+
+    companion object {
+        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403")
+
+        private fun decodeBase32(input: String): String? {
+            val clean = input.trim().lowercase().removeSuffix("=")
+            if (clean.isEmpty()) return null
+            var bits = 0
+            var bitCount = 0
+            val bytes = ArrayList<Byte>()
+            for (c in clean) {
+                val v = when (c) {
+                    in 'a'..'z' -> c - 'a'
+                    in '2'..'7' -> c - '2' + 26
+                    else -> return null
+                }
+                bits = (bits shl 5) or v
+                bitCount += 5
+                if (bitCount >= 8) {
+                    bitCount -= 8
+                    bytes.add(((bits shr bitCount) and 0xFF).toByte())
+                }
+            }
+            return runCatching { String(bytes.toByteArray(), Charsets.US_ASCII) }.getOrNull()
+        }
+
+        private fun isSubscriptionScope(rawScope: String, decoded: String?): Boolean {
+            val rawLower = rawScope.lowercase()
+            if (rawLower.contains("googleone") || rawLower.contains("subscription") || rawLower.contains("g1_")) {
+                return true
+            }
+            if (decoded == null) return false
+            val decLower = decoded.lowercase()
+            if (decLower.contains("googleone") || decLower.contains("subscription") || decLower.contains("g1")) {
+                return true
+            }
+            if (decLower.endsWith("-cap")) {
+                val id = decLower.removeSuffix("-cap")
+                if (id in GOOGLE_ONE_SUBSCRIPTION_CAP_IDS) {
+                    return true
+                }
+            }
+            return false
+        }
     }
 }
