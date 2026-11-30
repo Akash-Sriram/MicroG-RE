@@ -1331,9 +1331,9 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
 
     fun getMddBridgedFlags(packageName: String): List<Flag> {
         val mddPackage = "com.google.android.gms.icing.mdd#$packageName"
-        // Safely bridge MDD FileGroup extension blobs and configs while skipping the 8,300+ legacy ClearCut booleans
-        val selection = "$COL_PACKAGE_NAME = ? AND ($COL_EXTENSION_VAL IS NOT NULL OR $COL_STRING_VAL IS NOT NULL OR $COL_NAME LIKE 'Mdd__%')"
-        return readFlags(TABLE_FLAGS, selection, arrayOf(mddPackage), "$COL_COMMITTED ASC, $COL_VERSION ASC, $COL_NAME ASC")
+        // Safely bridge MDD FileGroup extension blobs, configs, and enabled feature flags while skipping legacy ClearCut booleans
+        val selection = "$COL_PACKAGE_NAME = ? AND ($COL_EXTENSION_VAL IS NOT NULL OR $COL_STRING_VAL IS NOT NULL OR $COL_NAME LIKE 'Mdd__%' OR ($COL_NAME IN (SELECT $COL_NAME FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ?) AND ($COL_BOOL_VAL = 1 OR $COL_BOOL_VAL IS NULL)))"
+        return readFlags(TABLE_FLAGS, selection, arrayOf(mddPackage, packageName), "$COL_COMMITTED ASC, $COL_VERSION ASC, $COL_NAME ASC")
     }
 
     fun getCommittedConfiguration(packageName: String, user: String = ""): Configurations? {
@@ -2549,9 +2549,19 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         val ownsTransaction = !db.inTransaction()
         if (ownsTransaction) db.beginTransaction()
         val (metadata, flags) = try {
-            val (version, token) = pendingVersionAndToken(packageName, user)
-            val currentFlags = LegacyConfigurationOptions.mergeFlags(packageName, getFlags(packageName, version, user))
-            val currentOverrides = getFlagOverrides(packageName, user)
+            val (rawVersion, userToken) = pendingVersionAndToken(packageName, user)
+            val (version, token) = if (userToken == null && user.isNotEmpty()) {
+                val (_, baseToken) = pendingVersionAndToken(packageName, "")
+                rawVersion to (baseToken ?: userToken)
+            } else {
+                rawVersion to userToken
+            }
+            val baseFlags = if (user.isNotEmpty()) getFlags(packageName, version, "").ifEmpty { getFlags(packageName, version, "", committed = 1) } else emptyList()
+            val userFlags = getFlags(packageName, version, user).ifEmpty { getFlags(packageName, version, user, committed = 1) }
+            val mddFlags = getMddBridgedFlags(packageName)
+            val currentOverrides = getFlagOverrides(packageName, user).ifEmpty { getFlagOverrides(packageName, user, committed = 1) }
+            val mergedFlags = mergeFlags(baseFlags + userFlags + mddFlags, currentOverrides).values.toList()
+            val currentFlags = LegacyConfigurationOptions.mergeFlags(packageName, mergedFlags)
             val overrides = linkedMapOf<String, Flag>()
             for (flag in currentOverrides) {
                 if (!LegacyConfigurationOptions.isPreset(packageName, flag)) flag.name?.let { overrides[it] = flag }
