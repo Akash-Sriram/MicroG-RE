@@ -159,21 +159,66 @@ internal object LegacyConfigurationOptions {
         "com.google.android.videos" to arrayOf(
             Flag("AppRefreshFeature__enable_entity_page_trailer_autoplay", true, 0),
         ),
+        "com.google.android.apps.photos" to arrayOf(
+            // Enable Magic Eraser, Photo Unblur, Portrait Light, Sky, and Magic Editor
+            Flag("45358485", true, 0),
+            Flag("45358486", true, 0),
+            Flag("45358487", true, 0),
+            Flag("45390640", true, 0),
+            Flag("45390641", true, 0),
+            Flag("45417032", true, 0),
+            Flag("3198", true, 0),
+            Flag("45622397", true, 0),
+            Flag("45641520", true, 0),
+            Flag("45642406", true, 0),
+            Flag("45665229", true, 0),
+            Flag("45726907", true, 0),
+            Flag("45736880", true, 0),
+            Flag("45762615", true, 0),
+            Flag("45763378", true, 0),
+            Flag("45769295", true, 0),
+            Flag("45785003", true, 0),
+            Flag("45787688", true, 0),
+            Flag("45789155", true, 0),
+            Flag("45789606", true, 0),
+            Flag("45792500", true, 0),
+            Flag("45813051", true, 0),
+            Flag("45820602", true, 0),
+            Flag("45828324", true, 0),
+            Flag("45831523", true, 0),
+            Flag("45833425", true, 0),
+            Flag("45834384", true, 0),
+            Flag("45835533", true, 0),
+            Flag("45850311", true, 0),
+            Flag("45861354", true, 0),
+            Flag("45862584", true, 0),
+            Flag("45868572", true, 0),
+            Flag("45869802", true, 0),
+            Flag("45869985", true, 0),
+            Flag("45888994", true, 0),
+            Flag("45889539", true, 0),
+        ),
     )
 
     private val namesByPackage = CONFIGURATION_OPTIONS.mapValues { (_, flags) -> flags.mapTo(hashSetOf()) { it.name } }
 
+    private fun getOptionsForPackage(packageName: String): Array<Flag>? =
+        CONFIGURATION_OPTIONS[packageName] ?: CONFIGURATION_OPTIONS[packageName.substringBefore('#')]
+
+    private fun getNamesForPackage(packageName: String): Set<String>? =
+        namesByPackage[packageName] ?: namesByPackage[packageName.substringBefore('#')]
+
     fun isPreset(packageName: String, flag: Flag): Boolean =
-        flag.flagType == 0 && flag.name in namesByPackage[packageName].orEmpty()
+        flag.flagType == 0 && flag.name in getNamesForPackage(packageName).orEmpty()
 
     fun mergeFlags(packageName: String, flags: List<Flag>): List<Flag> {
-        val legacyFlags = CONFIGURATION_OPTIONS[packageName] ?: return flags
-        val legacyNames = namesByPackage.getValue(packageName)
+        val legacyFlags = getOptionsForPackage(packageName) ?: return flags
+        val legacyNames = getNamesForPackage(packageName) ?: return flags
         return flags.filterNot { it.flagType == 0 && it.name in legacyNames } + legacyFlags
     }
 
     fun apply(packageName: String, configurations: Configurations): Configurations {
-        val legacyNames = namesByPackage[packageName] ?: return configurations
+        val legacyNames = getNamesForPackage(packageName) ?: return configurations
         val values = configurations.field4.orEmpty().toMutableList()
         val index = values.indexOfFirst { it.id == 0 }
         val current = values.getOrNull(index)
