@@ -1673,6 +1673,52 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             )
         """.trimIndent(), null
         )
+        try {
+            val activeAccounts = PhenotypeSyncClient.accounts(storageContext).map { it.name }.toSet()
+            pruneOrphanedAccounts(db, activeAccounts)
+        } catch (e: Exception) {
+            Log.w(PHENOTYPE_LOG_TAG, "Failed to prune orphaned accounts in pruneHistory", e)
+        }
+    }
+
+    fun pruneOrphanedAccounts(activeAccountNames: Set<String>) {
+        pruneOrphanedAccounts(writableDatabase, activeAccountNames)
+    }
+
+    fun pruneOrphanedAccounts(db: SQLiteDatabase, activeAccountNames: Set<String>) {
+        val userTables = listOf(
+            TABLE_FLAGS,
+            TABLE_EXPERIMENT_TOKENS,
+            TABLE_FLAG_OVERRIDES,
+            TABLE_APPLICATION_STATES,
+            TABLE_APPLICATION_TAGS,
+            TABLE_REQUEST_TAGS,
+            TABLE_EXPERIMENT_STATES
+        )
+        val (whereClause, whereArgs) = if (activeAccountNames.isEmpty()) {
+            "$COL_USER != ''" to null
+        } else {
+            val placeholders = activeAccountNames.joinToString(",") { "?" }
+            "$COL_USER != '' AND $COL_USER NOT IN ($placeholders)" to activeAccountNames.toTypedArray()
+        }
+
+        for (table in userTables) {
+            val count = db.delete(table, whereClause, whereArgs)
+            if (count > 0) {
+                Log.d(PHENOTYPE_LOG_TAG, "Pruned $count orphaned records from $table")
+            }
+        }
+
+        val (crossWhere, crossArgs) = if (activeAccountNames.isEmpty()) {
+            "fromUser != ''" to null
+        } else {
+            val placeholders = activeAccountNames.joinToString(",") { "?" }
+            "fromUser != '' AND fromUser NOT IN ($placeholders)" to activeAccountNames.toTypedArray()
+        }
+        val crossCount = db.delete(TABLE_CROSS_TOKENS, crossWhere, crossArgs)
+        if (crossCount > 0) {
+            Log.d(PHENOTYPE_LOG_TAG, "Pruned $crossCount orphaned records from $TABLE_CROSS_TOKENS")
+        }
     }
 
     private fun recordExperimentState(

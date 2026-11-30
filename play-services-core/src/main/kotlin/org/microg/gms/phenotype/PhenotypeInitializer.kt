@@ -51,6 +51,12 @@ class PhenotypeInitializer : Initializer<Unit> {
 class PhenotypeAccountReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == AccountManager.LOGIN_ACCOUNTS_CHANGED_ACTION) {
+            try {
+                val activeAccounts = PhenotypeSyncClient.accounts(context).map { it.name }.toSet()
+                PhenotypeDatabase.getInstance(context).pruneOrphanedAccounts(activeAccounts)
+            } catch (e: Exception) {
+                Log.w("PhenotypeAccount", "Account pruning failed", e)
+            }
             PhenotypeSyncDebouncer.trigger(context, FetchReason.NEW_USER_SYNC)
         }
     }
@@ -95,10 +101,22 @@ class PhenotypePackageWorker(context: Context, parameters: WorkerParameters) : C
             val packageName = inputData.getString(PACKAGE)
             when (inputData.getString(ACTION)) {
                 null, Intent.ACTION_BOOT_COMPLETED -> {
+                    try {
+                        val activeAccounts = PhenotypeSyncClient.accounts(applicationContext).map { it.name }.toSet()
+                        PhenotypeDatabase.getInstance(applicationContext).pruneOrphanedAccounts(activeAccounts)
+                    } catch (e: Exception) {
+                        Log.w("PhenotypePackages", "Account pruning failed", e)
+                    }
                     PhenotypeRegistrar.registerAll(applicationContext)
                     PhenotypeSyncDebouncer.trigger(applicationContext, FetchReason.PERIODIC)
                 }
                 Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                    try {
+                        val activeAccounts = PhenotypeSyncClient.accounts(applicationContext).map { it.name }.toSet()
+                        PhenotypeDatabase.getInstance(applicationContext).pruneOrphanedAccounts(activeAccounts)
+                    } catch (e: Exception) {
+                        Log.w("PhenotypePackages", "Account pruning failed", e)
+                    }
                     PhenotypeRegistrar.registerAll(applicationContext)
                     PhenotypeDatabase.getInstance(applicationContext)
                         .republishSharedConfigurations(applicationContext)

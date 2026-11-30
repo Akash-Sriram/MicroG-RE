@@ -198,6 +198,12 @@ class GoogleAuthAangServiceImpl(
 
             val cachedState = if (account != null) CapabilityStore.read(am, account) else null
 
+            if (account == null) {
+                Log.d(TAG, "checkScopes: no account, result=2")
+                callback?.onIntResult(Status.SUCCESS, 2)
+                return
+            }
+
             var allGranted = true
             for (scope in requestedScopes) {
                 // 1. Direct match in local cache
@@ -220,12 +226,14 @@ class GoogleAuthAangServiceImpl(
                         allGranted = false
                         break
                     }
-                } else {
-                    // Standard feature capability or general scope: granted for valid authenticated accounts
-                    if (account == null) {
-                        allGranted = false
-                        break
-                    }
+                } else if (scope.endsWith("-cap") || decoded?.endsWith("-cap") == true) {
+                    // Capability token not granted in cache
+                    allGranted = false
+                    break
+                } else if (!scope.startsWith("https://www.googleapis.com/auth/") && !scope.startsWith("oauth2:")) {
+                    // Unknown capability or token: do not grant without explicit enablement
+                    allGranted = false
+                    break
                 }
             }
 
@@ -247,7 +255,7 @@ class GoogleAuthAangServiceImpl(
     }
 
     companion object {
-        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403")
+        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403", "2404", "2405")
 
         private fun decodeBase32(input: String): String? {
             val clean = input.trim().lowercase().removeSuffix("=")
@@ -273,12 +281,14 @@ class GoogleAuthAangServiceImpl(
 
         private fun isSubscriptionScope(rawScope: String, decoded: String?): Boolean {
             val rawLower = rawScope.lowercase()
-            if (rawLower.contains("googleone") || rawLower.contains("subscription") || rawLower.contains("g1_")) {
+            if (rawLower.contains("googleone") || rawLower.contains("subscription") || rawLower.contains("g1_") ||
+                rawLower.contains("storage") || rawLower.contains("ai_tier") || rawLower.contains("premium")) {
                 return true
             }
             if (decoded == null) return false
             val decLower = decoded.lowercase()
-            if (decLower.contains("googleone") || decLower.contains("subscription") || decLower.contains("g1")) {
+            if (decLower.contains("googleone") || decLower.contains("subscription") || decLower.contains("g1") ||
+                decLower.contains("storage") || decLower.contains("ai_tier") || decLower.contains("premium")) {
                 return true
             }
             if (decLower.endsWith("-cap")) {
