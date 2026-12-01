@@ -2584,7 +2584,34 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             metadata,
             FlagsContentCodec.fromLegacyFlags(flags)
         )
-        return PhenotypeSharedStorage.write(targetContext, secret, packageName, user, payload)
+        val primary = PhenotypeSharedStorage.write(targetContext, secret, packageName, user, payload)
+        for (aliasPackage in installedSharedPackageAliases(context, packageName)) {
+            PhenotypeSharedStorage.write(targetContext, secret, aliasPackage, user, payload)
+        }
+        return primary
+    }
+
+    private fun installedSharedPackageAliases(context: Context, packageName: String): List<String> {
+        val pm = context.packageManager
+        val aliases = linkedSetOf<String>()
+        if ('#' in packageName) {
+            val namespace = packageName.substringBefore('#')
+            val owner = packageName.substringAfter('#')
+            for (candidate in unresolveTargetGooglePackage(owner)) {
+                if (candidate == owner) continue
+                if (runCatching { pm.getPackageInfo(candidate, 0) }.isSuccess) {
+                    aliases.add("$namespace#$candidate")
+                }
+            }
+        } else {
+            for (candidate in unresolveTargetGooglePackage(packageName)) {
+                if (candidate == packageName) continue
+                if (runCatching { pm.getPackageInfo(candidate, 0) }.isSuccess) {
+                    aliases.add(candidate)
+                }
+            }
+        }
+        return aliases.toList()
     }
 
     private fun sharedStorageInfos(): Map<String, StorageInfo> = readableDatabase.rawQuery(

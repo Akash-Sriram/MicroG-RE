@@ -276,7 +276,10 @@ class GoogleAuthAangServiceImpl(
     }
 
     companion object {
-        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403", "2404", "2405")
+        // OneGoogle subscriptionTier (cltg) capability IDs used only if CapabilityStore sync is unavailable.
+        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf(
+            "2403", "2404", "2405", "2519", "2520", "2521", "2522", "2523"
+        )
 
         private fun isOAuthUrlScope(scope: String): Boolean =
             scope.startsWith("https://www.googleapis.com/auth/") || scope.startsWith("oauth2:")
