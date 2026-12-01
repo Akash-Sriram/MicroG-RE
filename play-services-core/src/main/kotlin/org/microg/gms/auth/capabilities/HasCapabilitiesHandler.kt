@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.auth.HasCapabilitiesRequest
+import org.microg.gms.auth.capabilities.proto.CapabilityType
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -77,6 +78,21 @@ class HasCapabilitiesHandler(private val context: Context) {
     }
 
     /**
+     * Ensures [CapabilityStore] has been synced for [account] if the cache is empty
+     * or if any key in [candidateKeyGroups] is absent from the local cache.
+     */
+    fun syncForScopes(account: Account, candidateKeyGroups: List<List<String>>): CapabilityState {
+        var state = CapabilityStore.read(am, account)
+        val needsSync = !state.isValidCache || candidateKeyGroups.any { keys ->
+            keys.none { it in state.enabled || it in state.disabled || it in state.pending }
+        }
+        if (needsSync && syncOnce(account)) {
+            state = CapabilityStore.read(am, account)
+        }
+        return state
+    }
+
+    /**
      * Fetch the latest state, merge it into AccountManager, and emit the
      * broadcast. Returns false on any error.
      */
@@ -94,8 +110,14 @@ class HasCapabilitiesHandler(private val context: Context) {
             try {
                 Log.d(TAG, "syncOnce: ")
                 val resp = AccountStateClient(context).sync(account)
+                val rawEntries = resp.capabilities?.entries.orEmpty()
+                val nonDefaultEntries = rawEntries.filter { it.type != CapabilityType.TYPE_DEFAULT }
                 val fresh = resp.capabilities?.let { CapabilityStore.decode(it) }
                     ?: CapabilityState(emptySet(), emptySet(), emptySet(), emptyMap(), emptyMap())
+                Log.d(
+                    TAG,
+                    "syncOnce: services=${resp.services}, enabled=${fresh.enabled}, disabled=${fresh.disabled}, pending=${fresh.pending}, nonDefault=${nonDefaultEntries.map { "${it.name}:${it.type}:${it.status}" }}"
+                )
 
                 val changed = CapabilityStore.writeMerged(am, account, fresh, resp.services)
 

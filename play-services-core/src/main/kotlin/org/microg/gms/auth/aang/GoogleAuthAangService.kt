@@ -34,6 +34,7 @@ import org.microg.gms.BaseService
 import org.microg.gms.auth.AuthConstants
 import org.microg.gms.auth.AuthManager
 import org.microg.gms.auth.capabilities.CapabilityStore
+import org.microg.gms.auth.capabilities.HasCapabilitiesHandler
 import org.microg.gms.auth.capabilities.UserDataKeys
 import org.microg.gms.common.GmsService
 
@@ -169,80 +170,100 @@ class GoogleAuthAangServiceImpl(
         val accountName = request?.account?.accountName.orEmpty()
         Log.d(TAG, "checkScopes called by $callingPackage for $accountName, scopes=$requestedScopes")
 
-        try {
-            val am = AccountManager.get(context)
-            val allAccounts = (am.getAccountsByType(AuthConstants.DEFAULT_ACCOUNT_TYPE).toList() +
-                    am.getAccountsByType("com.google").toList()).distinctBy { it.name }
-            val account = allAccounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
-                ?: allAccounts.firstOrNull()
+        lifecycleScope.launchWhenStarted {
+            try {
+                val (result, hasGoogleOneSubscription, cachedState) = withContext(Dispatchers.IO) {
+                    val am = AccountManager.get(context)
+                    val allAccounts = (am.getAccountsByType(AuthConstants.DEFAULT_ACCOUNT_TYPE).toList() +
+                            am.getAccountsByType("com.google").toList()).distinctBy { it.name }
+                    val account = allAccounts.firstOrNull { it.name.equals(accountName, ignoreCase = true) }
+                        ?: allAccounts.firstOrNull()
 
-            val services = if (account != null) {
-                am.getUserData(account, UserDataKeys.SERVICES)
-                    ?.split(',')
-                    ?.map { it.trim().lowercase() }
-                    ?.filter { it.isNotEmpty() }
-                    ?.toSet()
-                    .orEmpty()
-            } else {
-                emptySet()
-            }
+                    if (account == null) {
+                        return@withContext Triple(2, false, null)
+                    }
 
-            val hasGoogleOneSubscription = services.contains("googleone") ||
-                    services.contains("cloudstorage") ||
-                    services.contains("g1_member") ||
-                    (account != null && (
-                        am.getUserData(account, "service_googleone")?.equals("true", ignoreCase = true) == true ||
-                        am.getUserData(account, "google_one_subscribed")?.equals("true", ignoreCase = true) == true ||
-                        am.getUserData(account, "entitlements")?.contains("googleone", ignoreCase = true) == true
-                    ))
+                    val capabilityScopes = requestedScopes.filterNot { isOAuthUrlScope(it) }
+                    val candidateKeyGroups = capabilityScopes.map { capabilityCandidateKeys(it) }
+                    val state = if (capabilityScopes.isNotEmpty()) {
+                        HasCapabilitiesHandler(context).syncForScopes(account, candidateKeyGroups)
+                    } else {
+                        CapabilityStore.read(am, account)
+                    }
 
-            val cachedState = if (account != null) CapabilityStore.read(am, account) else null
+                    val services = am.getUserData(account, UserDataKeys.SERVICES)
+                        ?.split(',')
+                        ?.map { it.trim().lowercase() }
+                        ?.filter { it.isNotEmpty() }
+                        ?.toSet()
+                        .orEmpty()
 
-            if (account == null) {
-                Log.d(TAG, "checkScopes: no account, result=2")
+                    val hasGoogleOne = services.contains("googleone") ||
+                            services.contains("cloudstorage") ||
+                            services.contains("g1_member") ||
+                            am.getUserData(account, "service_googleone")?.equals("true", ignoreCase = true) == true ||
+                            am.getUserData(account, "google_one_subscribed")?.equals("true", ignoreCase = true) == true ||
+                            am.getUserData(account, "entitlements")?.contains("googleone", ignoreCase = true) == true
+
+                    var allGranted = true
+                    for (scope in requestedScopes) {
+                        if (isOAuthUrlScope(scope)) {
+                            continue
+                        }
+
+                        val candidateKeys = capabilityCandidateKeys(scope)
+                        if (candidateKeys.any { it in state.disabled }) {
+                            Log.d(TAG, "checkScopes: $scope denied by CapabilityStore")
+                            allGranted = false
+                            break
+                        }
+                        if (candidateKeys.any { it in state.enabled }) {
+                            Log.d(TAG, "checkScopes: $scope granted by CapabilityStore")
+                            continue
+                        }
+                        if (candidateKeys.any { it in state.pending }) {
+                            Log.d(TAG, "checkScopes: $scope pending in CapabilityStore")
+                            allGranted = false
+                            break
+                        }
+
+                        val normalizedService = scope.removePrefix("service_").lowercase()
+                        if (normalizedService in services) {
+                            Log.d(TAG, "checkScopes: $scope granted by services list")
+                            continue
+                        }
+
+                        val decoded = decodeBase32(scope)
+                        val isSubscription = isSubscriptionScope(scope, decoded)
+                        if (isSubscription) {
+                            if (!hasGoogleOne) {
+                                Log.d(TAG, "checkScopes: $scope ($decoded) denied (no Google One subscription)")
+                                allGranted = false
+                                break
+                            }
+                        } else {
+                            Log.d(TAG, "checkScopes: $scope ($decoded) not present in CapabilityStore after sync")
+                            allGranted = false
+                            break
+                        }
+                    }
+
+                    Triple(if (allGranted) 1 else 2, hasGoogleOne, state)
+                }
+
+                if (cachedState == null) {
+                    Log.d(TAG, "checkScopes: no account, result=2")
+                } else {
+                    Log.d(
+                        TAG,
+                        "checkScopes result=$result (hasGoogleOne=$hasGoogleOneSubscription, enabled=${cachedState.enabled.size}, disabled=${cachedState.disabled.size}) for scopes=$requestedScopes"
+                    )
+                }
+                callback?.onIntResult(Status.SUCCESS, result)
+            } catch (e: Exception) {
+                Log.w(TAG, "checkScopes error", e)
                 callback?.onIntResult(Status.SUCCESS, 2)
-                return
             }
-
-            var allGranted = true
-            for (scope in requestedScopes) {
-                // 1. Direct match in local cache
-                if (cachedState != null && cachedState.isValidCache) {
-                    if (cachedState.disabled.contains(scope)) {
-                        allGranted = false
-                        break
-                    }
-                    if (cachedState.enabled.contains(scope)) {
-                        continue
-                    }
-                }
-
-                // 2. Decode Base32 capability token (e.g. "ge3denrnmnqxa" -> "1626-cap")
-                val decoded = decodeBase32(scope)
-                val isSubscription = isSubscriptionScope(scope, decoded)
-
-                if (isSubscription) {
-                    if (!hasGoogleOneSubscription) {
-                        allGranted = false
-                        break
-                    }
-                } else if (scope.endsWith("-cap") || decoded?.endsWith("-cap") == true) {
-                    // Capability token not granted in cache
-                    allGranted = false
-                    break
-                } else if (!scope.startsWith("https://www.googleapis.com/auth/") && !scope.startsWith("oauth2:")) {
-                    // Unknown capability or token: do not grant without explicit enablement
-                    allGranted = false
-                    break
-                }
-            }
-
-            val result = if (allGranted) 1 else 2
-            Log.d(TAG, "checkScopes result=$result (hasGoogleOne=$hasGoogleOneSubscription) for scopes=$requestedScopes")
-            callback?.onIntResult(Status.SUCCESS, result)
-        } catch (e: Exception) {
-            Log.w(TAG, "checkScopes error", e)
-            callback?.onIntResult(Status.SUCCESS, 2)
         }
     }
 
@@ -256,6 +277,16 @@ class GoogleAuthAangServiceImpl(
 
     companion object {
         private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf("1626", "1627", "1664", "2403", "2404", "2405")
+
+        private fun isOAuthUrlScope(scope: String): Boolean =
+            scope.startsWith("https://www.googleapis.com/auth/") || scope.startsWith("oauth2:")
+
+        private fun capabilityCandidateKeys(scope: String): List<String> =
+            if (scope.startsWith("accountcapabilities/")) {
+                listOf(scope, scope.removePrefix("accountcapabilities/"))
+            } else {
+                listOf(scope, "accountcapabilities/$scope")
+            }
 
         private fun decodeBase32(input: String): String? {
             val clean = input.trim().lowercase().removeSuffix("=")

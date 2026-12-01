@@ -393,10 +393,11 @@ public class AuthManager {
         }
         // Google only issues the notifications token (the one Google Prompt number
         // matching rides on), the CryptAuth token (the one the Workspace screen lock
-        // check rides on), and the experimentsandconfigs token (Phenotype flag sync) to
-        // its own package. A request microG makes for itself has to identify as Play services:
-        // claiming this build's own name is rejected as UNREGISTERED_ON_API_CONSOLE.
-        if (Constants.GMS_PACKAGE_NAME.equals(packageName) && (GMS_NOTS_OAUTH_SERVICE.equals(service) || CRYPTAUTH_OAUTH_SERVICE.equals(service) || EXPERIMENTS_AND_CONFIGS_OAUTH_SERVICE.equals(service) || (service != null && service.contains("experimentsandconfigs")))) {
+        // check rides on), the account_state capability sync token, and the
+        // experimentsandconfigs token (Phenotype flag sync) to its own package. A request
+        // microG makes for itself has to identify as Play services: claiming this build's
+        // own name is rejected as UNREGISTERED_ON_API_CONSOLE.
+        if (Constants.GMS_PACKAGE_NAME.equals(packageName) && (GMS_NOTS_OAUTH_SERVICE.equals(service) || CRYPTAUTH_OAUTH_SERVICE.equals(service) || EXPERIMENTS_AND_CONFIGS_OAUTH_SERVICE.equals(service) || (service != null && (service.contains("experimentsandconfigs") || service.contains("account.capabilities") || service.contains("account.service_flags"))))) {
             request.app(Constants.GOOGLE_GMS_PACKAGE_NAME, Constants.GMS_PACKAGE_SIGNATURE_SHA1);
         }
         AuthResponse response = request.getResponse();
