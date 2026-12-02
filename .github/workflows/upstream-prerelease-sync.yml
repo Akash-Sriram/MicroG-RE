@@ -1,0 +1,165 @@
+name: "Upstream Pre-release Sync & Release"
+
+on:
+  schedule:
+    # Check upstream MorpheApp/MicroG-RE every 6 hours for new pre-releases
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Build and publish even if this upstream pre-release was already released on the fork"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: upstream-prerelease-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    name: "Check upstream pre-release"
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      upstream_tag: ${{ steps.check.outputs.upstream_tag }}
+      fork_tag: ${{ steps.check.outputs.fork_tag }}
+    steps:
+      - name: "Inspect latest MorpheApp/MicroG-RE pre-release"
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_RELEASE: ${{ inputs.force_release }}
+        run: |
+          set -euo pipefail
+
+          UPSTREAM_TAG=$(gh release list \
+            --repo MorpheApp/MicroG-RE \
+            --exclude-drafts \
+            --limit 10 \
+            --json tagName,isPrerelease \
+            --jq '[.[] | select(.isPrerelease)][0].tagName // ""')
+
+          if [ -z "$UPSTREAM_TAG" ]; then
+            echo "No upstream pre-release found."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FORK_TAG="${UPSTREAM_TAG}-re"
+          echo "Latest upstream pre-release: $UPSTREAM_TAG (fork tag: $FORK_TAG)"
+
+          if [ "$FORCE_RELEASE" != "true" ] && gh release view "$FORK_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $FORK_TAG already exists on ${{ github.repository }}. Skipping."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "upstream_tag=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
+          echo "fork_tag=$FORK_TAG" >> "$GITHUB_OUTPUT"
+
+  sync-and-release:
+    name: "Sync, build, and publish pre-release"
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Verify signing secrets"
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_ENTRY_ALIAS: ${{ secrets.KEYSTORE_ENTRY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ENTRY_PASSWORD: ${{ secrets.KEYSTORE_ENTRY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_ENTRY_ALIAS" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEYSTORE_ENTRY_PASSWORD" ]; then
+            echo "::error::Missing one or more required keystore secrets: KEYSTORE_B64, KEYSTORE_ENTRY_ALIAS, KEYSTORE_PASSWORD, KEYSTORE_ENTRY_PASSWORD"
+            exit 1
+          fi
+
+      - name: "Free disk space"
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /opt/hostedtoolcache/go
+          df -h
+
+      - name: "Checkout fork"
+        uses: actions/checkout@v4
+        with:
+          ref: feat/phenotype
+          fetch-depth: 0
+
+      - name: "Merge upstream dev onto feat/phenotype"
+        env:
+          UPSTREAM_TAG: ${{ needs.check.outputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/MorpheApp/MicroG-RE.git
+          git fetch upstream dev "refs/tags/${UPSTREAM_TAG}:refs/tags/${UPSTREAM_TAG}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge --no-edit upstream/dev -m "chore: merge upstream ${UPSTREAM_TAG} into feat/phenotype [skip ci]"; then
+            echo "::error::Merge conflict with upstream/dev at ${UPSTREAM_TAG}. Resolve locally and push to feat/phenotype."
+            exit 1
+          fi
+
+      - name: "Setup Java"
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: "Setup Gradle"
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: "Lint and build DefaultRelease APK"
+        run: ./gradlew --no-daemon lintDefaultRelease :play-services-core:assembleDefaultRelease
+
+      - name: "Sign DefaultRelease APK"
+        id: sign_release
+        uses: ilharp/sign-android-release@v2
+        with:
+          releaseDir: play-services-core/build/outputs/apk/default/release
+          signingKey: ${{ secrets.KEYSTORE_B64 }}
+          keyAlias: ${{ secrets.KEYSTORE_ENTRY_ALIAS }}
+          keyStorePassword: ${{ secrets.KEYSTORE_PASSWORD }}
+          keyPassword: ${{ secrets.KEYSTORE_ENTRY_PASSWORD }}
+          buildToolsVersion: 37.0.0
+
+      - name: "Stage release APK"
+        env:
+          FORK_TAG: ${{ needs.check.outputs.fork_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "${{ steps.sign_release.outputs.signedFile }}" "dist/microg-${FORK_TAG}.apk"
+          ls -lh dist/
+
+      - name: "Push updated branches and publish GitHub pre-release"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.check.outputs.upstream_tag }}
+          FORK_TAG: ${{ needs.check.outputs.fork_tag }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+
+          git push origin refs/remotes/upstream/dev:refs/heads/dev
+          git push origin "HEAD:refs/heads/feat/phenotype"
+
+          if gh release view "$FORK_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$FORK_TAG" "dist/microg-${FORK_TAG}.apk" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$FORK_TAG" "dist/microg-${FORK_TAG}.apk" \
+              --repo "${{ github.repository }}" \
+              --prerelease \
+              --target "$SHA" \
+              --title "$FORK_TAG" \
+              --notes "Auto-synced build combining MorpheApp/MicroG-RE@${UPSTREAM_TAG} with custom feat/phenotype patches."
+          fi
