@@ -1331,8 +1331,13 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
 
     fun getMddBridgedFlags(packageName: String): List<Flag> {
         val mddPackage = "com.google.android.gms.icing.mdd#$packageName"
-        // Safely bridge MDD FileGroup extension blobs, configs, and enabled feature flags while skipping legacy ClearCut booleans
-        val selection = "$COL_PACKAGE_NAME = ? AND ($COL_EXTENSION_VAL IS NOT NULL OR $COL_STRING_VAL IS NOT NULL OR $COL_NAME LIKE 'Mdd__%' OR ($COL_NAME IN (SELECT $COL_NAME FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ?) AND ($COL_BOOL_VAL = 1 OR $COL_BOOL_VAL IS NULL)))"
+        // Bridge MDD FileGroup configs plus enabled/numeric feature flags while skipping legacy ClearCut <2000 booleans
+        val selection = "$COL_PACKAGE_NAME = ? AND (" +
+            "$COL_EXTENSION_VAL IS NOT NULL OR $COL_STRING_VAL IS NOT NULL OR $COL_NAME LIKE 'Mdd__%' OR " +
+            "(($COL_BOOL_VAL = 1 OR ($COL_BOOL_VAL IS NULL AND ($COL_INT_VAL IS NOT NULL OR $COL_FLOAT_VAL IS NOT NULL))) AND " +
+            "($COL_NAME IN (SELECT $COL_NAME FROM $TABLE_FLAGS WHERE $COL_PACKAGE_NAME = ?) OR " +
+            "($COL_NAME GLOB '[0-9]*' AND CAST($COL_NAME AS INTEGER) >= 2000)))" +
+            ")"
         return readFlags(TABLE_FLAGS, selection, arrayOf(mddPackage, packageName), "$COL_COMMITTED ASC, $COL_VERSION ASC, $COL_NAME ASC")
     }
 

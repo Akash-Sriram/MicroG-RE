@@ -69,7 +69,7 @@ internal data class StorageInfo(
     val secret: ByteArray,
     val deviceEncryptedSecret: ByteArray
 ) {
-    fun toByteArray(context: Context, baselineCl: Long): ByteArray {
+    fun toByteArray(context: Context, baselineCl: Long, enabled: Boolean = true): ByteArray {
         val deviceContext = if (SDK_INT >= 24) context.createDeviceProtectedStorageContext() else context
         val credentialDirectory = context.sharedDirectory()
         val deviceDirectory = deviceContext.sharedDirectory()
@@ -80,13 +80,13 @@ internal data class StorageInfo(
         val sdk = SDK_INT.toLong()
         return SharedStorageInfo(
             credentialEncrypted = CredentialStorageInfo(
-                secret = secret.toByteString(), enabled = true, directory = credentialDirectory.name,
+                secret = secret.toByteString(), enabled = enabled, directory = credentialDirectory.name,
                 generatedAtMillis = System.currentTimeMillis(), storageTypes = types,
                 path = StoragePath(parentDirectory = credentialDirectory.parent, sdkVersion = sdk),
                 enableCommitV2Api = true, allowEmptySnapshotToken = true
             ),
             deviceEncrypted = DeviceStorageInfo(
-                secret = deviceEncryptedSecret.toByteString(), enabled = true, directory = deviceDirectory.name,
+                secret = deviceEncryptedSecret.toByteString(), enabled = enabled, directory = deviceDirectory.name,
                 storageTypes = types, path = StoragePath(parentDirectory = deviceDirectory.parent, sdkVersion = sdk),
                 enableCommitV2Api = true, allowEmptySnapshotToken = true
             )
