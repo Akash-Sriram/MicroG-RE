@@ -1198,6 +1198,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         deleteDeviceProtectedPackageState(packages, unregister = false)
     }
 
+    // RE changes start
     fun getFlags(packageName: String, version: Long, user: String = "", committed: Int = 0): List<Flag> {
         val flags = readFlags(
             TABLE_FLAGS,
@@ -1211,6 +1212,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         }
         return deduplicated.values.toList()
     }
+    // RE changes end
 
     private fun parseFlagFromCursor(cursor: Cursor): Flag? {
         val flagType = cursor.getInt(0)
@@ -1329,6 +1331,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         }
     }
 
+    // RE changes start
     fun getMddBridgedFlags(packageName: String): List<Flag> {
         val mddPackage = "com.google.android.gms.icing.mdd#$packageName"
         // Bridge MDD FileGroup configs and enabled/matched Mendel flags while keeping Binder snapshots compact
@@ -1374,6 +1377,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 tokenSelection, tokenArgs,
                 null, null, tokenOrderBy, "1"
             ).use { cursor ->
+    // RE changes end
                 if (!cursor.moveToFirst()) null else TokenInfo(
                     if (cursor.isNull(0)) null else cursor.getBlob(0),
                     cursor.getString(1) ?: "", cursor.getLong(2)
@@ -1679,6 +1683,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             )
         """.trimIndent(), null
         )
+        // RE changes start
         try {
             val activeAccounts = PhenotypeSyncClient.accounts(storageContext).map { it.name }.toSet()
             pruneOrphanedAccounts(db, activeAccounts)
@@ -1725,6 +1730,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         if (crossCount > 0) {
             Log.d(PHENOTYPE_LOG_TAG, "Pruned $crossCount orphaned records from $TABLE_CROSS_TOKENS")
         }
+        // RE changes end
     }
 
     private fun recordExperimentState(
@@ -2129,6 +2135,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             }
             val packageName = token.target
             val overrides = getFlagOverrides(packageName, token.user)
+            // RE changes start
             if (token.user.isEmpty()) {
                 db.delete(TABLE_FLAGS, "$COL_PACKAGE_NAME = ? AND $COL_USER = '' AND $COL_COMMITTED = 1", arrayOf(packageName))
                 db.execSQL(
@@ -2155,6 +2162,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 )
             }
             db.delete(TABLE_FLAG_OVERRIDES, "$COL_PACKAGE_NAME = ? AND $COL_USER = ? AND $COL_COMMITTED = 1", arrayOf(packageName, token.user))
+            // RE changes end
             for (flag in overrides) {
                 db.insertWithOnConflict(
                     TABLE_FLAG_OVERRIDES, null, overrideValues(packageName, token.user, flag, 1),
@@ -2162,10 +2170,12 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 ).also { check(it != -1L) { "Committed override write failed" } }
             }
             if (overrides.isEmpty()) {
+                // RE changes start
                 val crossTokensDeleteWhere = if (token.user.isEmpty()) "fromPackageName = ? AND fromUser = '' AND isCommitted = 1"
                 else "fromPackageName = ? AND fromUser = ? AND isCommitted = 1"
                 val crossTokensArgs = if (token.user.isEmpty()) arrayOf(packageName) else arrayOf(packageName, token.user)
                 db.delete(TABLE_CROSS_TOKENS, crossTokensDeleteWhere, crossTokensArgs)
+                // RE changes end
                 db.execSQL(
                     """
                     INSERT INTO $TABLE_CROSS_TOKENS (fromPackageName, fromVersion, fromUser, toPackageName,
@@ -2174,6 +2184,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     FROM $TABLE_CROSS_TOKENS WHERE fromPackageName = ? AND fromVersion = ? AND fromUser = ? AND isCommitted = 0
                 """.trimIndent(), arrayOf(packageName, token.version.toString(), token.user)
                 )
+                // RE changes start
                 if (token.user.isEmpty()) {
                     db.delete(TABLE_EXPERIMENT_TOKENS, "$COL_PACKAGE_NAME = ? AND $COL_USER = '' AND $COL_IS_COMMITTED = 1", arrayOf(packageName))
                     db.execSQL(
@@ -2199,13 +2210,17 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     """.trimIndent(), arrayOf(packageName, token.version.toString(), token.user)
                     )
                 }
+                // RE changes end
             }
+            // RE changes start
             db.delete(TABLE_APPLICATION_STATES, "$COL_PACKAGE_NAME = ? AND $COL_USER = ?", arrayOf(packageName, token.user))
+            // RE changes end
             db.insertOrThrow(TABLE_APPLICATION_STATES, null, ContentValues().apply {
                 put(COL_PACKAGE_NAME, packageName)
                 put(COL_USER, token.user)
                 put(COL_VERSION, token.version)
             })
+            // RE changes start
             val mddPackage = "com.google.android.gms.icing.mdd#$packageName"
             if (packageExists(mddPackage)) {
                 db.delete(TABLE_FLAGS, "$COL_PACKAGE_NAME = ? AND $COL_COMMITTED = 1", arrayOf(mddPackage))
@@ -2219,6 +2234,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 """.trimIndent(), arrayOf(mddPackage)
                 )
             }
+            // RE changes end
             if (token.isPhixitToken) {
                 db.update(
                     TABLE_EXPERIMENT_STATES, ContentValues().apply { put(COL_COMMITTED, 0) },
@@ -2254,6 +2270,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         val ownsTransaction = !db.inTransaction()
         if (ownsTransaction) db.beginTransaction()
         try {
+            // RE changes start
             val (rawVersion, userToken) = pendingVersionAndToken(packageName, user)
             val (version, token) = if (userToken == null && user.isNotEmpty()) {
                 val (_, baseToken) = pendingVersionAndToken(packageName, "")
@@ -2261,18 +2278,23 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             } else {
                 rawVersion to userToken
             }
+            // RE changes end
             val baseFlags = if (user.isNotEmpty()) getFlags(packageName, version, "") else emptyList()
             val userFlags = getFlags(packageName, version, user)
             val overrides = getFlagOverrides(packageName, user)
+            // RE changes start
             val mddFlags = getMddBridgedFlags(packageName)
             val current = mergeFlags(baseFlags + userFlags + mddFlags, overrides)
+            // RE changes end
             val metadata = snapshotMetadata(
                 packageName, user, version, token?.configHash.orEmpty(),
                 baseSnapshotToken, overrides.isNotEmpty()
             )
             val tokens = tokensWithOverrides(token, overrides)
             if (metadata.delta) {
+                // RE changes start
                 val committed = getCommittedConfiguration(packageName, user)?.field4.orEmpty()
+                // RE changes end
                     .flatMap { it.flags.orEmpty().toList() }
                 val old = mergeFlags(committed, emptyList())
                 val changed = current.filter { (key, flag) -> old[key]?.let { !flagsEqual(flag, it) } ?: true }.values
@@ -2377,7 +2399,6 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     .appendPath(target).build(), null
             )
         }
-        // RE changes end
         val updateIntent = Intent("com.google.android.gms.phenotype.UPDATE")
             .putExtra("com.google.android.gms.phenotype.PACKAGE_NAME", packageName)
         try {
@@ -2394,6 +2415,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         } catch (e: Exception) {
             Log.w(PHENOTYPE_LOG_TAG, "Failed to send Phenotype UPDATE broadcast", e)
         }
+        // RE changes end
         for (target in listOf("com.google.android.apps.internal.mobdog", "com.google.android.apps.mobileutilities")) {
             try {
                 context.packageManager.getApplicationInfo(target, 0)
@@ -2555,6 +2577,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         val ownsTransaction = !db.inTransaction()
         if (ownsTransaction) db.beginTransaction()
         val (metadata, flags) = try {
+            // RE changes start
             val (rawVersion, userToken) = pendingVersionAndToken(packageName, user)
             val (version, token) = if (userToken == null && user.isNotEmpty()) {
                 val (_, baseToken) = pendingVersionAndToken(packageName, "")
@@ -2568,6 +2591,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             val currentOverrides = getFlagOverrides(packageName, user).ifEmpty { getFlagOverrides(packageName, user, committed = 1) }
             val mergedFlags = mergeFlags(baseFlags + userFlags + mddFlags, currentOverrides).values.toList()
             val currentFlags = LegacyConfigurationOptions.mergeFlags(packageName, mergedFlags)
+            // RE changes end
             val overrides = linkedMapOf<String, Flag>()
             for (flag in currentOverrides) {
                 if (!LegacyConfigurationOptions.isPreset(packageName, flag)) flag.name?.let { overrides[it] = flag }
@@ -2590,6 +2614,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             metadata,
             FlagsContentCodec.fromLegacyFlags(flags)
         )
+        // RE changes start
         val primary = PhenotypeSharedStorage.write(targetContext, secret, packageName, user, payload)
         for (aliasPackage in installedSharedPackageAliases(context, packageName)) {
             PhenotypeSharedStorage.write(targetContext, secret, aliasPackage, user, payload)
@@ -2618,6 +2643,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             }
         }
         return aliases.toList()
+        // RE changes end
     }
 
     private fun sharedStorageInfos(): Map<String, StorageInfo> = readableDatabase.rawQuery(

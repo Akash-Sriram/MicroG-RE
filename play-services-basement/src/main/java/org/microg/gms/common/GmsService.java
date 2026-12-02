@@ -469,7 +469,9 @@ public enum GmsService {
 
     NATIVE_HOTLOADER(447),
     TELEMETRY_NOTIFICATION(449, "com.google.android.gms.common.telemetry.notification.service.START"),
+    // RE changes start
     CLOUDMESSAGING(457, "com.google.android.gms.cloudmessaging.service.START"),
+    // RE changes end
     ;
 
     public int SERVICE_ID;

@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
+// RE changes start
 import android.provider.BaseColumns
 import android.util.Log
 import java.io.ByteArrayOutputStream
@@ -27,11 +28,14 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
+// RE changes end
 
 class FontsProvider : ContentProvider() {
 
+    // RE changes start
     private val idToFile = ConcurrentHashMap<Long, File>()
     private val keyLocks = ConcurrentHashMap<String, Any>()
+    // RE changes end
 
     override fun onCreate(): Boolean {
         Log.d(TAG, "onCreate")
@@ -50,6 +54,7 @@ class FontsProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor {
+        // RE changes start
         val rawQuery = selectionArgs?.firstOrNull()?.trim()
         val requestVf = selectionArgs?.any { it.equals("VF", ignoreCase = true) } == true
         Log.d(
@@ -81,6 +86,7 @@ class FontsProvider : ContentProvider() {
             )
             addFontRow(cursor, cols, FALLBACK_FILE_ID, parsed.weight, parsed.italic, RESULT_CODE_OK)
         }
+        // RE changes end
         return cursor
     }
 
@@ -111,14 +117,17 @@ class FontsProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         Log.d(TAG, "openFile: $uri mode: $mode")
+        // RE changes start
         val fileId = uri.lastPathSegment?.toLongOrNull()
         val file = resolveFileForId(fileId)
         if (!file.exists()) {
             throw FileNotFoundException("Font file not found for $uri")
         }
+        // RE changes end
         return ParcelFileDescriptor.open(file, MODE_READ_ONLY)
     }
 
+    // RE changes start
     private fun resolveFileForId(fileId: Long?): File {
         if (fileId != null && fileId != FALLBACK_FILE_ID) {
             idToFile[fileId]?.takeIf { it.exists() && it.length() > 0 }?.let { return it }
@@ -445,5 +454,6 @@ class FontsProvider : ContentProvider() {
             "font_italic",
             "result_code"
         )
+        // RE changes end
     }
 }

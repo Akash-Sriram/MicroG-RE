@@ -101,7 +101,7 @@ object ProfileManager {
     fun getActiveProfileData(context: Context): Map<String, String> =
         getProfileData(context, getProfile(context), getRealData())
 
-    fun getProfileData(context: Context, profile: String, realData: Map<String, String> = getRealData()): Map<String, String> {
+    private fun getProfileData(context: Context, profile: String, realData: Map<String, String>): Map<String, String> {
         try {
             if (profile in listOf(PROFILE_REAL, PROFILE_NATIVE)) return realData
             if (profile !in listOf(PROFILE_USER, PROFILE_SYSTEM) && getProfileResId(context, profile) == 0) return realData

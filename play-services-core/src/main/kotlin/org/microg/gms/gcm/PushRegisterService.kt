@@ -29,7 +29,9 @@ import kotlin.coroutines.suspendCoroutine
 
 private const val TAG = "GmsGcmRegister"
 
+// RE changes start
 internal suspend fun ensureCheckinIsUpToDate(context: Context) {
+// RE changes end
     if (!CheckinPreferences.isEnabled(context)) throw RuntimeException("Checkin disabled")
     val lastCheckin = LastCheckinInfo.read(context).lastCheckin
     if (lastCheckin < System.currentTimeMillis() - CheckinService.MAX_VALID_CHECKIN_AGE) {

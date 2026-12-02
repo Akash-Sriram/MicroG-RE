@@ -33,6 +33,9 @@ jobs:
       - name: "Setup Gradle"
         uses: gradle/actions/setup-gradle@v3
 
+      - name: "Execute Gradle lintDefaultDebug"
+        run: ./gradlew lintDefaultDebug
+
       - name: "Execute Gradle assembleDefaultDebug"
         run: ./gradlew assembleDefaultDebug
 

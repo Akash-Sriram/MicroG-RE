@@ -54,6 +54,7 @@ internal class PhenotypeResourceReader(context: Context) {
     }
 
     fun readBaselineCl(packageName: String): Long {
+        // RE changes start
         for (pkg in unresolveTargetGooglePackage(packageName)) {
             try {
                 val services = packageManager.queryIntentServices(
@@ -72,12 +73,14 @@ internal class PhenotypeResourceReader(context: Context) {
             }
         }
         return -1L
+        // RE changes end
     }
 
     fun readRegistrations(packageInfo: PackageInfo): List<DeclarativeRegistration> =
         readRegistrations(packageInfo, binaryResources(packageInfo.packageName))
 
     fun readRegistration(androidPackage: String, configPackage: String): DeclarativeRegistration? {
+        // RE changes start
         for (pkg in unresolveTargetGooglePackage(androidPackage)) {
             try {
                 val namespace = configPackage.substringBefore('#')
@@ -100,6 +103,7 @@ internal class PhenotypeResourceReader(context: Context) {
             }
         }
         return null
+        // RE changes end
     }
 
     private fun readRegistrations(
@@ -168,7 +172,9 @@ internal class PhenotypeResourceReader(context: Context) {
         }
         val version = registration.version?.takeUnless { it == 0 }
         return registration.copy(
+            // RE changes start
             configPackage = configPackage, androidPackage = resolveTargetGooglePackage(info.packageName), field10 = null,
+            // RE changes end
             version = version, versionCode = registration.versionCode
                 ?: if (version == null) PackageInfoCompat.getLongVersionCode(info) else null, baselineCl = baselineCl,
             registrationFormat = DeclarativeRegistration.Format.BINARY, heterodyneInfo = heterodyneInfo
@@ -224,7 +230,9 @@ internal class PhenotypeResourceReader(context: Context) {
         if (builder.version == null || builder.version == 0) {
             builder.version(null).versionCode(PackageInfoCompat.getLongVersionCode(info))
         }
+        // RE changes start
         return builder.androidPackage(resolveTargetGooglePackage(info.packageName)).registrationSource(RegistrationSource.RESOURCE)
+        // RE changes end
             .registrationFormat(DeclarativeRegistration.Format.XML).baselineCl(baselineCl).build()
     }
 

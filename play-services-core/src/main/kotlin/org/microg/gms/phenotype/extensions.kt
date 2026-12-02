@@ -8,7 +8,9 @@ package org.microg.gms.phenotype
 // RE changes start
 import android.accounts.AccountManager
 import android.content.Context
+// RE changes start
 import android.content.pm.ApplicationInfo
+// RE changes end
 import android.net.Uri
 import android.os.Binder
 import android.os.Parcel
@@ -276,12 +278,14 @@ internal fun Context.commitPhenotypeConfiguration(
     propertiesPackage: String?
 ): Status {
     if (propertiesPackage != null && (snapshotToken.isNullOrEmpty() || snapshotToken == "unknown")) {
+        // RE changes start
         if (!isPhenotypeSharedStorageAccessible(callingPackage)) {
             throw PhenotypeException(
                 PhenotypeStatusCode.STALE_SNAPSHOT_TOKEN,
                 "Shared storage unavailable; snapshot required"
             )
         }
+        // RE changes end
         val resolved = database.resolvePackageName(propertiesPackage, callingPackage.orEmpty())
         database.publishCommittedConfiguration(this, resolved)
         return Status.SUCCESS
@@ -329,12 +333,14 @@ internal fun Context.setPhenotypeFlagOverrides(
     return Status.SUCCESS
 }
 
+// RE changes start
 private fun Context.isPhenotypeSharedStorageAccessible(callingPackage: String?): Boolean {
     if (callingPackage == packageName) return true
     // Only system gmscore_app can expose cross-app app_phenotype_shared past SELinux MCS isolation
     return (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
         packageName == "com.google.android.gms"
 }
+// RE changes end
 
 internal fun Context.getPhenotypeStorageInfo(
     database: PhenotypeDatabase,
@@ -351,8 +357,10 @@ internal fun Context.getPhenotypeStorageInfo(
     }
     try {
         val storageInfo = database.getOrCreateStorageInfo(this, callingPackage)
+        // RE changes start
         val enabled = isPhenotypeSharedStorageAccessible(callingPackage)
         return storageInfo.toByteArray(this, PhenotypeResourceReader(this).computeBaselineCl(callingPackage), enabled)
+        // RE changes end
     } catch (e: Exception) {
         throw PhenotypeException(PhenotypeStatusCode.STORAGE_INFO_FAILURE, "Failed to create storage info", e)
     }

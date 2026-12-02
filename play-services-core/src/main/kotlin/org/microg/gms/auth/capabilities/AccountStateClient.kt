@@ -58,7 +58,9 @@ class AccountStateClient(private val context: Context) {
             doOutput = true
             setRequestProperty("Content-Type", "application/x-protobuf")
             setRequestProperty("Authorization", "Bearer $token")
+            // RE changes start
             setRequestProperty("app", Constants.GOOGLE_GMS_PACKAGE_NAME)
+            // RE changes end
             setRequestProperty("device", java.lang.Long.toHexString(LastCheckinInfo.read(context).androidId))
             setRequestProperty("gmsversion", Constants.GMS_VERSION_CODE.toString())
             setRequestProperty("gmscoreFlow", GMSCORE_FLOW)
@@ -80,10 +82,12 @@ class AccountStateClient(private val context: Context) {
 
     private fun fetchAccessToken(account: Account): String? {
         return try {
+            // RE changes start
             val authManager = AuthManager(context, account.name, Constants.GMS_PACKAGE_NAME, ACCOUNT_STATE_SCOPE).apply {
                 packageSignature = Constants.GMS_PACKAGE_SIGNATURE_SHA1
                 accountType = account.type
             }
+            // RE changes end
             authManager.requestAuth(false).auth
         } catch (e: Exception) {
             Log.w(TAG, "requestAuth failed: ${e.message}")

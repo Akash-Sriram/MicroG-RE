@@ -11,7 +11,9 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import com.google.android.gms.auth.HasCapabilitiesRequest
+// RE changes start
 import org.microg.gms.auth.capabilities.proto.CapabilityType
+// RE changes end
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -77,6 +79,7 @@ class HasCapabilitiesHandler(private val context: Context) {
         return CapabilityStore.evaluate(state, unresolved)
     }
 
+    // RE changes start
     /**
      * Ensures [CapabilityStore] has been synced for [account] if the cache is empty
      * or if any key in [candidateKeyGroups] is absent from the local cache.
@@ -91,6 +94,7 @@ class HasCapabilitiesHandler(private val context: Context) {
         }
         return state
     }
+    // RE changes end
 
     /**
      * Fetch the latest state, merge it into AccountManager, and emit the
@@ -110,6 +114,7 @@ class HasCapabilitiesHandler(private val context: Context) {
             try {
                 Log.d(TAG, "syncOnce: ")
                 val resp = AccountStateClient(context).sync(account)
+                // RE changes start
                 val rawEntries = resp.capabilities?.entries.orEmpty()
                 val nonDefaultEntries = rawEntries.filter { it.type != CapabilityType.TYPE_DEFAULT }
                 val fresh = resp.capabilities?.let { CapabilityStore.decode(it) }
@@ -118,6 +123,7 @@ class HasCapabilitiesHandler(private val context: Context) {
                     TAG,
                     "syncOnce: services=${resp.services}, enabled=${fresh.enabled}, disabled=${fresh.disabled}, pending=${fresh.pending}, nonDefault=${nonDefaultEntries.map { "${it.name}:${it.type}:${it.status}" }}"
                 )
+                // RE changes end
 
                 val changed = CapabilityStore.writeMerged(am, account, fresh, resp.services)
 

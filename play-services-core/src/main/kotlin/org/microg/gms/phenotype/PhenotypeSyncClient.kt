@@ -92,6 +92,7 @@ internal class PhenotypeSyncClient(private val context: Context) {
             if (name.isEmpty()) continue
             val account = available.find { it.name == name }
             val token = if (account == null) null else try {
+                // RE changes start
                 manager.blockingGetAuthToken(account, AUTH_SCOPE, false)?.also {
                     Log.d(TAG, "Account credential retrieved for ${account.name} (type=${account.type})")
                 }
@@ -105,6 +106,7 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 Log.w(TAG, "Account credential request canceled (${account.name}, type=${account.type}): ${e.message}")
                 null
             }
+            // RE changes end
             if (token.isNullOrEmpty()) unavailable++ else credentials[requireNotNull(account)] = token
         }
         val users = requested.filter { name -> name.isEmpty() || credentials.keys.any { it.name == name } }
@@ -147,9 +149,11 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 setRequestProperty("Content-Type", "application/x-protobuf")
                 setRequestProperty("Content-Encoding", "gzip")
                 setRequestProperty("Accept-Encoding", "gzip")
+                // RE changes start
                 val device = Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
                 val id = Build.ID?.takeIf { it.isNotEmpty() } ?: android.os.Build.ID
                 setRequestProperty("User-Agent", USER_AGENT_FORMAT.format(device, id))
+                // RE changes end
 
                 if (authToken.isNotEmpty()) {
                     setRequestProperty("Authorization", "Bearer $authToken")
@@ -194,6 +198,7 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .joinToString(",")
         }
+        // RE changes start
         val device = Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
         val model = Build.MODEL?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL
         val manufacturer = Build.MANUFACTURER?.takeIf { it.isNotEmpty() } ?: android.os.Build.MANUFACTURER
@@ -229,6 +234,7 @@ internal class PhenotypeSyncClient(private val context: Context) {
             .gmsVersionCode(getGmsVersionCode())
             .playEnabled(true)
             .build()
+        // RE changes end
 
         val syncInfo = SyncInfo.Builder()
             .syncType(4)

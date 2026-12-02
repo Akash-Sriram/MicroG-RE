@@ -38,7 +38,9 @@ public class AuthManager {
 
     private static final String TAG = "GmsAuthManager";
     private static final String CRYPTAUTH_OAUTH_SERVICE = AuthConstants.SCOPE_OAUTH2 + Scopes.CRYPTAUTH;
+    // RE changes start
     private static final String EXPERIMENTS_AND_CONFIGS_OAUTH_SERVICE = "oauth2:https://www.googleapis.com/auth/experimentsandconfigs";
+    // RE changes end
     public static final String PERMISSION_TREE_BASE = "com.google.android.googleapps.permission.GOOGLE_AUTH.";
     public static final String PREF_AUTH_VISIBLE = SettingsContract.Auth.VISIBLE;
     public static final int ONE_HOUR_IN_SECONDS = 60 * 60;
@@ -391,6 +393,7 @@ public class AuthManager {
         } else {
             request.callerIsApp();
         }
+        // RE changes start
         // Google only issues the notifications token (the one Google Prompt number
         // matching rides on), the CryptAuth token (the one the Workspace screen lock
         // check rides on), the account_state capability sync token, and the
@@ -400,6 +403,7 @@ public class AuthManager {
         if (Constants.GMS_PACKAGE_NAME.equals(packageName) && (GMS_NOTS_OAUTH_SERVICE.equals(service) || CRYPTAUTH_OAUTH_SERVICE.equals(service) || EXPERIMENTS_AND_CONFIGS_OAUTH_SERVICE.equals(service) || (service != null && (service.contains("experimentsandconfigs") || service.contains("account.capabilities") || service.contains("account.service_flags"))))) {
             request.app(Constants.GOOGLE_GMS_PACKAGE_NAME, Constants.GMS_PACKAGE_SIGNATURE_SHA1);
         }
+        // RE changes end
         AuthResponse response = request.getResponse();
         if (!isPermitted() && !isTrustGooglePermitted(context)) {
             response.auth = null;

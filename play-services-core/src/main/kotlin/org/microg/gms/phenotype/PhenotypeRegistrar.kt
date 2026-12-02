@@ -133,12 +133,14 @@ internal object PhenotypeRegistrar {
             }
         }
         val database = PhenotypeDatabase.getInstance(context)
+        // RE changes start
         val installedNormalized = packages.keys.map { resolveTargetGooglePackage(it) }.toSet() + packages.keys
         for (owner in database.getResourceRegistrationOwners()) {
             if (owner !in installedNormalized && unresolveTargetGooglePackage(owner).none { it in packages.keys }) {
                 unregisterStaleResources(database, owner, emptySet())
             }
         }
+        // RE changes end
         if (triggerSync && reason != FetchReason.UNSPECIFIED) PhenotypeSyncDebouncer.trigger(context, reason)
     }
 
@@ -151,6 +153,7 @@ internal object PhenotypeRegistrar {
             val resources = if (infos.any { it != null && it.registrationSource != RegistrationSource.RESOURCE.value }) {
                 buildMap {
                     for (owner in owners) {
+                        // RE changes start
                         val candidates = unresolveTargetGooglePackage(owner)
                         var info: PackageInfo? = null
                         for (candidate in candidates) {
@@ -164,6 +167,7 @@ internal object PhenotypeRegistrar {
                         if (info == null) {
                             throw PhenotypeException(PhenotypeStatusCode.INVALID_ARGUMENT, "Registration APK not found")
                         }
+                        // RE changes end
                         for (entry in reader.readRegistrations(info)) {
                             check(put(entry.configPackage.orEmpty() to entry.androidPackage.orEmpty(), entry) == null) {
                                 "Duplicate declarative registration"

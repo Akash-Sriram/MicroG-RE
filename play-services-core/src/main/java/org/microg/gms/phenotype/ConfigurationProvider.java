@@ -71,15 +71,15 @@ public class ConfigurationProvider extends ContentProvider {
         String namespace = separator < 0 ? packageName : packageName.substring(0, separator);
         String owner = separator < 0 ? "" : packageName.substring(separator + 1);
 
+        // RE changes start
         String targetCaller = org.microg.gms.phenotype.ExtensionsKt.resolveTargetGooglePackage(caller == null ? "" : caller, context);
         boolean isAuthorizedMod = targetCaller.equals(namespace) || targetCaller.equals(owner);
 
         if (Binder.getCallingUid() != Process.myUid()
-                && Binder.getCallingUid() != 0
-                && Binder.getCallingUid() != 2000
                 && !PackageUtils.callerHasGooglePackagePermission(context, GooglePackagePermission.APP_CERT)
                 && !isAuthorizedMod
                 && (!database.allowsThirdPartyNamespace(namespace) || !Objects.equals(owner, caller))) return null;
+        // RE changes end
 
         String account = null;
         if (projection != null) {

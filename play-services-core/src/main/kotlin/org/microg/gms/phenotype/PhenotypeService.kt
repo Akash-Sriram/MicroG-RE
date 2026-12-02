@@ -497,6 +497,7 @@ internal class PhenotypeServiceImpl(
 
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         Log.d(PHENOTYPE_LOG_TAG, "onTransact: code=$code, callingUid=${Binder.getCallingUid()}, callingPackage=$callingPackage")
+        // RE changes start
         if (code == 31) {
             try {
                 data.enforceInterface("com.google.android.gms.phenotype.internal.IPhenotypeService")
@@ -508,6 +509,7 @@ internal class PhenotypeServiceImpl(
                 Log.w(PHENOTYPE_LOG_TAG, "Failed to handle code 31 transaction", e)
             }
         }
+        // RE changes end
         return warnOnTransactionIssues(code, reply, flags, PHENOTYPE_LOG_TAG) { super.onTransact(code, data, reply, flags) }
     }
 }
