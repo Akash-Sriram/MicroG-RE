@@ -194,32 +194,20 @@ internal class PhenotypeSyncClient(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .joinToString(",")
         }
-        val isPixel = (Build.BRAND?.equals("google", ignoreCase = true) == true) ||
-                (android.os.Build.BRAND.equals("google", ignoreCase = true))
-        val requiresPixel = !isPixel && packages.any {
-            it.configPackageName.startsWith("com.google.android.apps.photos") ||
-            it.configPackageName.endsWith("#com.google.android.apps.photos")
-        }
-
-        val profileData = if (requiresPixel) {
-            val candidate = if (ProfileManager.hasProfile(context, "shiba_34")) "shiba_34" else "redfin_33"
-            ProfileManager.getProfileData(context, candidate)
-        } else null
-
-        val device = profileData?.get("Build.DEVICE") ?: Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
-        val model = profileData?.get("Build.MODEL") ?: Build.MODEL?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL
-        val manufacturer = profileData?.get("Build.MANUFACTURER") ?: Build.MANUFACTURER?.takeIf { it.isNotEmpty() } ?: android.os.Build.MANUFACTURER
-        val product = profileData?.get("Build.PRODUCT") ?: Build.PRODUCT?.takeIf { it.isNotEmpty() } ?: android.os.Build.PRODUCT
-        val brand = profileData?.get("Build.BRAND") ?: Build.BRAND?.takeIf { it.isNotEmpty() } ?: android.os.Build.BRAND
-        val hardware = profileData?.get("Build.HARDWARE") ?: Build.HARDWARE?.takeIf { it.isNotEmpty() } ?: android.os.Build.HARDWARE
-        val board = profileData?.get("Build.BOARD") ?: Build.BOARD?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOARD
-        val radio = profileData?.get("Build.RADIO") ?: Build.RADIO?.takeIf { it.isNotEmpty() } ?: android.os.Build.getRadioVersion() ?: android.os.Build.RADIO
-        val bootloader = profileData?.get("Build.BOOTLOADER") ?: Build.BOOTLOADER?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOOTLOADER
-        val fingerprint = profileData?.get("Build.FINGERPRINT") ?: Build.FINGERPRINT?.takeIf { it.isNotEmpty() } ?: android.os.Build.FINGERPRINT
-        val buildId = profileData?.get("Build.ID") ?: Build.ID?.takeIf { it.isNotEmpty() } ?: android.os.Build.ID
-        val buildDisplay = profileData?.get("Build.DISPLAY") ?: Build.DISPLAY?.takeIf { it.isNotEmpty() } ?: android.os.Build.DISPLAY
-        val sdkVersion = profileData?.get("Build.VERSION.SDK_INT")?.toLongOrNull() ?: android.os.Build.VERSION.SDK_INT.toLong()
-        val sdkVersionStr = profileData?.get("Build.VERSION.SDK_INT") ?: android.os.Build.VERSION.SDK_INT.toString()
+        val device = Build.DEVICE?.takeIf { it.isNotEmpty() } ?: android.os.Build.DEVICE
+        val model = Build.MODEL?.takeIf { it.isNotEmpty() } ?: android.os.Build.MODEL
+        val manufacturer = Build.MANUFACTURER?.takeIf { it.isNotEmpty() } ?: android.os.Build.MANUFACTURER
+        val product = Build.PRODUCT?.takeIf { it.isNotEmpty() } ?: android.os.Build.PRODUCT
+        val brand = Build.BRAND?.takeIf { it.isNotEmpty() } ?: android.os.Build.BRAND
+        val hardware = Build.HARDWARE?.takeIf { it.isNotEmpty() } ?: android.os.Build.HARDWARE
+        val board = Build.BOARD?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOARD
+        val radio = Build.RADIO?.takeIf { it.isNotEmpty() } ?: android.os.Build.getRadioVersion() ?: android.os.Build.RADIO
+        val bootloader = Build.BOOTLOADER?.takeIf { it.isNotEmpty() } ?: android.os.Build.BOOTLOADER
+        val fingerprint = Build.FINGERPRINT?.takeIf { it.isNotEmpty() } ?: android.os.Build.FINGERPRINT
+        val buildId = Build.ID?.takeIf { it.isNotEmpty() } ?: android.os.Build.ID
+        val buildDisplay = Build.DISPLAY?.takeIf { it.isNotEmpty() } ?: android.os.Build.DISPLAY
+        val sdkVersion = android.os.Build.VERSION.SDK_INT.toLong()
+        val sdkVersionStr = android.os.Build.VERSION.SDK_INT.toString()
 
         val deviceConfig = PhenotypeDeviceConfig.Builder()
             .sdkVersion(sdkVersion)
