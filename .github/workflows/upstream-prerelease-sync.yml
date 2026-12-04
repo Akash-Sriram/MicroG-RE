@@ -155,10 +155,11 @@ jobs:
 
           if gh release view "$FORK_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$FORK_TAG" "dist/microg-${FORK_TAG}.apk" --clobber --repo "${{ github.repository }}"
+            gh release edit "$FORK_TAG" --prerelease=false --latest --repo "${{ github.repository }}"
           else
             gh release create "$FORK_TAG" "dist/microg-${FORK_TAG}.apk" \
               --repo "${{ github.repository }}" \
-              --prerelease \
+              --latest \
               --target "$SHA" \
               --title "$FORK_TAG" \
               --notes "Auto-synced build combining MorpheApp/MicroG-RE@${UPSTREAM_TAG} with custom feat/phenotype patches."
