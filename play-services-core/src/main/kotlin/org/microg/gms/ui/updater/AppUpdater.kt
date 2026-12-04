@@ -72,7 +72,7 @@ object AppUpdater {
     /** Intent extra used by the update notification to force the update prompt. */
     const val EXTRA_CHECK_UPDATE = "extra_check_update"
 
-    private const val RELEASES_URL = "https://api.github.com/repos/MorpheApp/MicroG-RE/releases"
+    private const val RELEASES_URL = "https://api.github.com/repos/Akash-Sriram/MicroG-RE/releases" // RE
     private const val UPDATE_URL = "$RELEASES_URL/latest"
     private const val PREFS_NAME = "org.microg.gms_updater"
     private const val PREFS_IGNORED_VERSION = "ignored_version"
@@ -231,8 +231,8 @@ object AppUpdater {
             val isArm64 = Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }
             val assetFileName = if (isArm64) "microg-$cleanVersion-noicon-arm64-v8a.apk" else "microg-$cleanVersion-noicon.apk"
 
-            val directUrlTag = "https://github.com/MorpheApp/MicroG-RE/releases/download/$tag/$assetFileName"
-            val directUrlLatest = "https://github.com/MorpheApp/MicroG-RE/releases/latest/download/$assetFileName"
+            val directUrlTag = "https://github.com/Akash-Sriram/MicroG-RE/releases/download/$tag/$assetFileName" // RE
+            val directUrlLatest = "https://github.com/Akash-Sriram/MicroG-RE/releases/latest/download/$assetFileName" // RE
 
             if (!candidateUrls.contains(directUrlTag)) candidateUrls.add(directUrlTag)
             if (!candidateUrls.contains(directUrlLatest)) candidateUrls.add(directUrlLatest)
@@ -888,7 +888,8 @@ object AppUpdater {
     // Version comparison
     // -----------------------------------------------------------------------------------
 
-    private fun normalizeVersion(v: String): String = v.trim().removePrefix("v").removePrefix("V")
+    private fun normalizeVersion(v: String): String =
+        v.trim().removePrefix("v").removePrefix("V").removeSuffix("-re") // RE
 
     /** Parses a version into (core numbers, pre-release identifiers) per semver. */
     private fun semverParts(v: String): Pair<List<Int>, List<String>> {
@@ -1141,8 +1142,8 @@ object AppUpdater {
             val tag = "v$cleanVersion"
             val fileName = directFileNameBuilder(cleanVersion, preferNoicon)
             listOf(
-                "https://github.com/MorpheApp/MicroG-RE/releases/download/$tag/$fileName",
-                "https://github.com/MorpheApp/MicroG-RE/releases/latest/download/$fileName"
+                "https://github.com/Akash-Sriram/MicroG-RE/releases/download/$tag/$fileName", // RE
+                "https://github.com/Akash-Sriram/MicroG-RE/releases/latest/download/$fileName" // RE
             ).forEach { if (!candidateUrls.contains(it)) candidateUrls.add(it) }
 
             val targetFile = File(activity.cacheDir, "$DOWNLOAD_DIR/microg-re-abi-update.apk")
