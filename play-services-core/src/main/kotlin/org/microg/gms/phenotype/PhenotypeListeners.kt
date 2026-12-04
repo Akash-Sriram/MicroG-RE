@@ -56,7 +56,7 @@ internal object PhenotypeListeners {
             }
             // RE changes start
             try {
-                val targetApps = unresolveTargetGooglePackage(application)
+                val targetApps = unresolveTargetGooglePackage(application, context)
                 for (pkg in packages) {
                     val updateIntent = android.content.Intent("com.google.android.gms.phenotype.UPDATE")
                         .putExtra("com.google.android.gms.phenotype.PACKAGE_NAME", pkg)

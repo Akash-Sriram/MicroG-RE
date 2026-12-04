@@ -19,7 +19,7 @@ import java.io.IOException
 import okio.ByteString.Companion.toByteString
 import org.xmlpull.v1.XmlPullParser
 
-internal class PhenotypeResourceReader(context: Context) {
+internal class PhenotypeResourceReader(private val context: Context) {
     companion object {
         private const val TAG = "PhenotypeResReader"
         private const val XML_METADATA = "$PHENOTYPE_CONTENT_AUTHORITY.registration.xml"
@@ -29,12 +29,17 @@ internal class PhenotypeResourceReader(context: Context) {
         private const val RESOURCE_FLAGS = PackageManager.GET_META_DATA or PackageManager.MATCH_DISABLED_COMPONENTS or
                 PackageManager.MATCH_DIRECT_BOOT_AWARE or PackageManager.MATCH_DIRECT_BOOT_UNAWARE
 
-        fun buildConfigPackageName(configPackage: String, androidPackage: String, autoSubpackage: Boolean): String {
+        fun buildConfigPackageName(
+            configPackage: String,
+            androidPackage: String,
+            autoSubpackage: Boolean,
+            context: Context? = null
+        ): String {
             require(configPackage.isNotEmpty()) { "Empty configuration package" }
             if (!autoSubpackage) return configPackage
             require('#' !in configPackage) { "Auto-subpackage requires a configuration package without '#'" }
             // RE changes start
-            val targetAndroidPackage = resolveTargetGooglePackage(androidPackage)
+            val targetAndroidPackage = resolveTargetGooglePackage(androidPackage, context)
             // RE changes end
             return "$configPackage#$targetAndroidPackage"
         }
@@ -55,7 +60,7 @@ internal class PhenotypeResourceReader(context: Context) {
 
     fun readBaselineCl(packageName: String): Long {
         // RE changes start
-        for (pkg in unresolveTargetGooglePackage(packageName)) {
+        for (pkg in unresolveTargetGooglePackage(packageName, context)) {
             try {
                 val services = packageManager.queryIntentServices(
                     Intent("com.google.android.build.data.Properties").setPackage(pkg), RESOURCE_FLAGS
@@ -81,7 +86,7 @@ internal class PhenotypeResourceReader(context: Context) {
 
     fun readRegistration(androidPackage: String, configPackage: String): DeclarativeRegistration? {
         // RE changes start
-        for (pkg in unresolveTargetGooglePackage(androidPackage)) {
+        for (pkg in unresolveTargetGooglePackage(androidPackage, context)) {
             try {
                 val namespace = configPackage.substringBefore('#')
                 val info = packageManager.getPackageInfo(pkg, PackageManager.GET_META_DATA)
@@ -163,7 +168,7 @@ internal class PhenotypeResourceReader(context: Context) {
         }
         val configPackage = buildConfigPackageName(
             registration.configPackage.orEmpty(), info.packageName,
-            registration.autoSubpackage == true
+            registration.autoSubpackage == true, context
         )
         val heterodyneInfo = if (ids.second == 0) registration.heterodyneInfo else {
             val resource = resources.openRawResource(ids.second).use { RegistrationHeterodyneInfo.ADAPTER.decode(it) }
@@ -173,7 +178,7 @@ internal class PhenotypeResourceReader(context: Context) {
         val version = registration.version?.takeUnless { it == 0 }
         return registration.copy(
             // RE changes start
-            configPackage = configPackage, androidPackage = resolveTargetGooglePackage(info.packageName), field10 = null,
+            configPackage = configPackage, androidPackage = resolveTargetGooglePackage(info.packageName, context), field10 = null,
             // RE changes end
             version = version, versionCode = registration.versionCode
                 ?: if (version == null) PackageInfoCompat.getLongVersionCode(info) else null, baselineCl = baselineCl,
@@ -226,12 +231,12 @@ internal class PhenotypeResourceReader(context: Context) {
             xml.require(XmlPullParser.END_TAG, null, tag)
         }
         xml.require(XmlPullParser.END_TAG, null, "phenotype-registration")
-        builder.configPackage(buildConfigPackageName(builder.configPackage.orEmpty(), info.packageName, autoSubpackage))
+        builder.configPackage(buildConfigPackageName(builder.configPackage.orEmpty(), info.packageName, autoSubpackage, context))
         if (builder.version == null || builder.version == 0) {
             builder.version(null).versionCode(PackageInfoCompat.getLongVersionCode(info))
         }
         // RE changes start
-        return builder.androidPackage(resolveTargetGooglePackage(info.packageName)).registrationSource(RegistrationSource.RESOURCE)
+        return builder.androidPackage(resolveTargetGooglePackage(info.packageName, context)).registrationSource(RegistrationSource.RESOURCE)
         // RE changes end
             .registrationFormat(DeclarativeRegistration.Format.XML).baselineCl(baselineCl).build()
     }

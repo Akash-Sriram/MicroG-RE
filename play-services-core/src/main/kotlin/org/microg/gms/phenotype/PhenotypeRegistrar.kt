@@ -78,12 +78,12 @@ internal object PhenotypeRegistrar {
     private fun registerForPackage(context: Context, info: PackageInfo): FetchReason {
         val packageName = info.packageName
         // RE changes start
-        val targetPackage = resolveTargetGooglePackage(packageName)
+        val targetPackage = resolveTargetGooglePackage(packageName, context)
         // RE changes end
         @Suppress("DEPRECATION")
         val isGoogle = info.signatures.orEmpty().any { isGooglePackage(targetPackage, CertData(it.toByteArray())) }
         // RE changes start
-        val isModded = isModdedGooglePackage(packageName)
+        val isModded = isModdedGooglePackage(packageName, context)
         if (!isGoogle && !isModded) {
             return FetchReason.UNSPECIFIED
         }
@@ -134,9 +134,9 @@ internal object PhenotypeRegistrar {
         }
         val database = PhenotypeDatabase.getInstance(context)
         // RE changes start
-        val installedNormalized = packages.keys.map { resolveTargetGooglePackage(it) }.toSet() + packages.keys
+        val installedNormalized = packages.keys.map { resolveTargetGooglePackage(it, context) }.toSet() + packages.keys
         for (owner in database.getResourceRegistrationOwners()) {
-            if (owner !in installedNormalized && unresolveTargetGooglePackage(owner).none { it in packages.keys }) {
+            if (owner !in installedNormalized && unresolveTargetGooglePackage(owner, context).none { it in packages.keys }) {
                 unregisterStaleResources(database, owner, emptySet())
             }
         }
@@ -154,7 +154,7 @@ internal object PhenotypeRegistrar {
                 buildMap {
                     for (owner in owners) {
                         // RE changes start
-                        val candidates = unresolveTargetGooglePackage(owner)
+                        val candidates = unresolveTargetGooglePackage(owner, context)
                         var info: PackageInfo? = null
                         for (candidate in candidates) {
                             try {

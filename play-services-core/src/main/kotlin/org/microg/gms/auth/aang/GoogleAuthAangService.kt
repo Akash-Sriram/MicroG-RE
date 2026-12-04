@@ -199,16 +199,18 @@ class GoogleAuthAangServiceImpl(
                         ?.toSet()
                         .orEmpty()
 
-                    val hasGoogleOne = services.contains("googleone") ||
-                            services.contains("cloudstorage") ||
-                            services.contains("g1_member") ||
-                            am.getUserData(account, "service_googleone")?.equals("true", ignoreCase = true) == true ||
-                            am.getUserData(account, "google_one_subscribed")?.equals("true", ignoreCase = true) == true ||
-                            am.getUserData(account, "entitlements")?.contains("googleone", ignoreCase = true) == true
+                    val hasGoogleOne = HasCapabilitiesHandler.hasGoogleOneSubscription(am, account, services)
 
                     var allGranted = true
                     for (scope in requestedScopes) {
                         if (isOAuthUrlScope(scope)) {
+                            continue
+                        }
+
+                        val decoded = HasCapabilitiesHandler.decodeBase32Capability(scope)
+                        val isSubscription = HasCapabilitiesHandler.isSubscriptionCapabilityScope(scope, decoded)
+                        if (isSubscription && hasGoogleOne) {
+                            Log.d(TAG, "checkScopes: $scope ($decoded) granted by Google One subscription")
                             continue
                         }
 
@@ -234,14 +236,10 @@ class GoogleAuthAangServiceImpl(
                             continue
                         }
 
-                        val decoded = decodeBase32(scope)
-                        val isSubscription = isSubscriptionScope(scope, decoded)
                         if (isSubscription) {
-                            if (!hasGoogleOne) {
-                                Log.d(TAG, "checkScopes: $scope ($decoded) denied (no Google One subscription)")
-                                allGranted = false
-                                break
-                            }
+                            Log.d(TAG, "checkScopes: $scope ($decoded) denied (no Google One subscription)")
+                            allGranted = false
+                            break
                         } else {
                             Log.d(TAG, "checkScopes: $scope ($decoded) not present in CapabilityStore after sync")
                             allGranted = false
@@ -277,11 +275,6 @@ class GoogleAuthAangServiceImpl(
     }
 
     companion object {
-        // OneGoogle subscriptionTier (cltg) capability IDs used only if CapabilityStore sync is unavailable.
-        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf(
-            "2403", "2404", "2405", "2519", "2520", "2521", "2522", "2523"
-        )
-
         private fun isOAuthUrlScope(scope: String): Boolean =
             scope.startsWith("https://www.googleapis.com/auth/") || scope.startsWith("oauth2:")
 
@@ -291,48 +284,5 @@ class GoogleAuthAangServiceImpl(
             } else {
                 listOf(scope, "accountcapabilities/$scope")
             }
-
-        private fun decodeBase32(input: String): String? {
-            val clean = input.trim().lowercase().removeSuffix("=")
-            if (clean.isEmpty()) return null
-            var bits = 0
-            var bitCount = 0
-            val bytes = ArrayList<Byte>()
-            for (c in clean) {
-                val v = when (c) {
-                    in 'a'..'z' -> c - 'a'
-                    in '2'..'7' -> c - '2' + 26
-                    else -> return null
-                }
-                bits = (bits shl 5) or v
-                bitCount += 5
-                if (bitCount >= 8) {
-                    bitCount -= 8
-                    bytes.add(((bits shr bitCount) and 0xFF).toByte())
-                }
-            }
-            return runCatching { String(bytes.toByteArray(), Charsets.US_ASCII) }.getOrNull()
-        }
-
-        private fun isSubscriptionScope(rawScope: String, decoded: String?): Boolean {
-            val rawLower = rawScope.lowercase()
-            if (rawLower.contains("googleone") || rawLower.contains("subscription") || rawLower.contains("g1_") ||
-                rawLower.contains("storage") || rawLower.contains("ai_tier") || rawLower.contains("premium")) {
-                return true
-            }
-            if (decoded == null) return false
-            val decLower = decoded.lowercase()
-            if (decLower.contains("googleone") || decLower.contains("subscription") || decLower.contains("g1") ||
-                decLower.contains("storage") || decLower.contains("ai_tier") || decLower.contains("premium")) {
-                return true
-            }
-            if (decLower.endsWith("-cap")) {
-                val id = decLower.removeSuffix("-cap")
-                if (id in GOOGLE_ONE_SUBSCRIPTION_CAP_IDS) {
-                    return true
-                }
-            }
-            return false
-        }
     }
 }

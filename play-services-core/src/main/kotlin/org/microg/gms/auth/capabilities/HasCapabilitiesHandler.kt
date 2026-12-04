@@ -71,12 +71,21 @@ class HasCapabilitiesHandler(private val context: Context) {
         }
 
         // 4) Evaluate, and if the answer is NETWORK_RETRY refresh one more time.
-        val first = CapabilityStore.evaluate(state, unresolved)
-        if (first != HasCapabilitiesResult.NETWORK_RETRY) return first
-
-        syncOnce(account)
-        state = CapabilityStore.read(am, account)
-        return CapabilityStore.evaluate(state, unresolved)
+        var first = CapabilityStore.evaluate(state, unresolved)
+        if (first == HasCapabilitiesResult.NETWORK_RETRY) {
+            syncOnce(account)
+            state = CapabilityStore.read(am, account)
+            first = CapabilityStore.evaluate(state, unresolved)
+        }
+        // RE changes start
+        if (first != HasCapabilitiesResult.ALLOWED &&
+            hasGoogleOneSubscription(am, account, services) &&
+            unresolved.all { it in services || it in state.enabled || isSubscriptionCapabilityScope(it) }
+        ) {
+            return HasCapabilitiesResult.ALLOWED
+        }
+        // RE changes end
+        return first
     }
 
     // RE changes start
@@ -156,6 +165,82 @@ class HasCapabilitiesHandler(private val context: Context) {
     companion object {
         private const val TAG = "HasCapabilitiesHandler"
         private const val CHROME_PARENTAL_CONTROLS = "accountcapabilities/guydolldmfya"
+
+        // RE changes start
+        // OneGoogle subscriptionTier (cltg) capability IDs and AI feature scopes gated behind Google One.
+        private val GOOGLE_ONE_SUBSCRIPTION_CAP_IDS = setOf(
+            "2403", "2404", "2405", "2519", "2520", "2521", "2522", "2523"
+        )
+
+        /** Checks whether [account] has an active Google One subscription entitlement in AccountManager. */
+        internal fun hasGoogleOneSubscription(
+            am: AccountManager,
+            account: Account,
+            services: Set<String> = am.getUserData(account, UserDataKeys.SERVICES)
+                ?.split(',')
+                ?.map { it.trim().lowercase() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                .orEmpty()
+        ): Boolean = services.any {
+            it.equals("googleone", ignoreCase = true) ||
+                it.equals("cloudstorage", ignoreCase = true) ||
+                it.equals("g1_member", ignoreCase = true)
+        } ||
+                am.getUserData(account, "service_googleone")?.equals("true", ignoreCase = true) == true ||
+                am.getUserData(account, "google_one_subscribed")?.equals("true", ignoreCase = true) == true ||
+                am.getUserData(account, "entitlements")?.contains("googleone", ignoreCase = true) == true
+
+        /** Decodes an unpadded Base32 capability identifier into ASCII, returning null if invalid. */
+        internal fun decodeBase32Capability(input: String): String? {
+            val clean = input.removePrefix("accountcapabilities/").trim().lowercase().removeSuffix("=")
+            if (clean.isEmpty()) return null
+            var bits = 0
+            var bitCount = 0
+            val bytes = ArrayList<Byte>()
+            for (c in clean) {
+                val v = when (c) {
+                    in 'a'..'z' -> c - 'a'
+                    in '2'..'7' -> c - '2' + 26
+                    else -> return null
+                }
+                bits = (bits shl 5) or v
+                bitCount += 5
+                if (bitCount >= 8) {
+                    bitCount -= 8
+                    bytes.add(((bits shr bitCount) and 0xFF).toByte())
+                }
+            }
+            return runCatching { String(bytes.toByteArray(), Charsets.US_ASCII) }.getOrNull()
+        }
+
+        /** Returns true if [rawScope] or its decoded form represents a Google One subscription/AI capability. */
+        internal fun isSubscriptionCapabilityScope(
+            rawScope: String,
+            decoded: String? = decodeBase32Capability(rawScope)
+        ): Boolean {
+            val rawLower = rawScope.lowercase()
+            if (rawLower.contains("googleone") || rawLower.contains("subscription") || rawLower.contains("g1_") ||
+                rawLower.contains("storage") || rawLower.contains("ai_tier") || rawLower.contains("premium")
+            ) {
+                return true
+            }
+            if (decoded == null) return false
+            val decLower = decoded.lowercase()
+            if (decLower.contains("googleone") || decLower.contains("subscription") || decLower.contains("g1") ||
+                decLower.contains("storage") || decLower.contains("ai_tier") || decLower.contains("premium")
+            ) {
+                return true
+            }
+            if (decLower.endsWith("-cap")) {
+                val id = decLower.removeSuffix("-cap")
+                if (id in GOOGLE_ONE_SUBSCRIPTION_CAP_IDS) {
+                    return true
+                }
+            }
+            return false
+        }
+        // RE changes end
 
         /**
          * Time window after a successful sync during which duplicate

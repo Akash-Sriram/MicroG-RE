@@ -82,8 +82,8 @@ internal fun Context.verifyPhenotypeCaller(callingPackage: String?) {
     if (Binder.getCallingUid() != Process.myUid()) {
         val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
         // RE changes start
-        if (uidPackages.any { isModdedGooglePackage(it) }) return
-        if (callingPackage != null && isModdedGooglePackage(callingPackage)) return
+        if (uidPackages.any { isModdedGooglePackage(it, this) }) return
+        if (callingPackage != null && isModdedGooglePackage(callingPackage, this)) return
         if (callingPackage != null && uidPackages.any {
             resolveTargetGooglePackage(it, this) == resolveTargetGooglePackage(callingPackage, this)
         }) return
@@ -96,19 +96,30 @@ internal fun Context.assertPhenotypeFirstParty() {
     if (Binder.getCallingUid() != Process.myUid()) {
         val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
         // RE changes start
-        if (uidPackages.any { isModdedGooglePackage(it) }) return
+        if (uidPackages.any { isModdedGooglePackage(it, this) }) return
         // RE changes end
         PackageUtils.assertGooglePackagePermission(this, GooglePackagePermission.APP_CERT)
     }
 }
 
 // RE changes start
-internal fun isModdedGooglePackage(packageName: String): Boolean {
-    return packageName.startsWith("app.morphe.") ||
-            packageName.startsWith("app.revanced.") ||
-            packageName.startsWith("app.rvx.") ||
-            packageName == "app.morphe.android.apps.photos" ||
-            PackageUtils.KNOWN_GOOGLE_PACKAGES.containsKey(packageName)
+internal fun isModdedGooglePackage(packageName: String, context: Context? = null): Boolean {
+    if (packageName.startsWith("app.morphe.") ||
+        packageName.startsWith("app.revanced.") ||
+        packageName.startsWith("app.rvx.") ||
+        PackageUtils.KNOWN_GOOGLE_PACKAGES.containsKey(packageName)
+    ) {
+        return true
+    }
+    if (context != null) {
+        val spoofed = runCatching {
+            PackageSpoofUtils.spoofPackageName(context.packageManager, packageName)
+        }.getOrNull()
+        if (!spoofed.isNullOrEmpty() && spoofed != packageName) {
+            return true
+        }
+    }
+    return false
 }
 
 internal fun resolveTargetGooglePackage(packageName: String, context: Context? = null): String {
@@ -153,25 +164,52 @@ internal fun resolveTargetGooglePackage(packageName: String, context: Context? =
     return packageName
 }
 
-internal fun unresolveTargetGooglePackage(googlePackage: String): List<String> {
-    val candidates = linkedSetOf<String>()
-    if (googlePackage == "com.google.android.apps.photos") {
-        candidates.add("app.morphe.android.apps.photos")
-        candidates.add("app.revanced.android.apps.photos")
-    } else if (googlePackage == "com.google.android.youtube") {
-        candidates.add("app.morphe.android.youtube")
-        candidates.add("app.revanced.android.youtube")
-    } else if (googlePackage == "com.google.android.apps.youtube.music") {
-        candidates.add("app.morphe.android.apps.youtube.music")
-        candidates.add("app.revanced.android.apps.youtube.music")
-    } else if (googlePackage == "com.android.vending") {
-        candidates.add("app.morphe.android.vending")
-        candidates.add("app.revanced.android.vending")
+internal fun unresolveTargetGooglePackage(googlePackage: String, context: Context? = null): List<String> {
+    val moddedBases = linkedSetOf<String>()
+    when (googlePackage) {
+        "com.google.android.apps.photos" -> {
+            moddedBases.add("app.morphe.android.apps.photos")
+            moddedBases.add("app.revanced.android.apps.photos")
+        }
+        "com.google.android.youtube" -> {
+            moddedBases.add("app.morphe.android.youtube")
+            moddedBases.add("app.revanced.android.youtube")
+        }
+        "com.google.android.apps.youtube.music" -> {
+            moddedBases.add("app.morphe.android.apps.youtube.music")
+            moddedBases.add("app.revanced.android.apps.youtube.music")
+        }
+        "com.android.vending" -> {
+            moddedBases.add("app.morphe.android.vending")
+            moddedBases.add("app.revanced.android.vending")
+        }
     }
     if (googlePackage.startsWith("com.google.")) {
-        candidates.add(googlePackage.replaceFirst("com.google.", "app.morphe."))
-        candidates.add(googlePackage.replaceFirst("com.google.", "app.revanced."))
+        moddedBases.add(googlePackage.replaceFirst("com.google.", "app.morphe."))
+        moddedBases.add(googlePackage.replaceFirst("com.google.", "app.revanced."))
+        moddedBases.add(googlePackage.replaceFirst("com.google.", "app.rvx."))
     }
+
+    val candidates = linkedSetOf<String>()
+    for (base in moddedBases) {
+        candidates.add(base)
+        candidates.add("$base.clone")
+    }
+    if (context != null) {
+        @Suppress("DEPRECATION")
+        val installed = runCatching { context.packageManager.getInstalledPackages(0) }.getOrNull().orEmpty()
+        for (info in installed) {
+            val pkg = info.packageName ?: continue
+            if (pkg == googlePackage || pkg in candidates) continue
+            val isUserOrMod = (info.applicationInfo?.let { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 } == true) ||
+                pkg.startsWith("app.morphe.") || pkg.startsWith("app.revanced.") ||
+                pkg.startsWith("app.rvx.") || pkg.endsWith(".clone")
+            if (isUserOrMod && resolveTargetGooglePackage(pkg, context) == googlePackage) {
+                candidates.add(pkg)
+            }
+        }
+    }
+    candidates.add("$googlePackage.clone")
     candidates.add(googlePackage)
     return candidates.toList()
 }
@@ -186,8 +224,8 @@ internal fun Context.assertPhenotypeNamespaceAccess(
     if (Binder.getCallingUid() == Process.myUid()) return
     val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
     // RE changes start
-    if (uidPackages.any { isModdedGooglePackage(it) }) return
-    if (callingPackage != null && isModdedGooglePackage(callingPackage)) return
+    if (uidPackages.any { isModdedGooglePackage(it, this) }) return
+    if (callingPackage != null && isModdedGooglePackage(callingPackage, this)) return
     if (packageName.isNullOrEmpty()) return
     val targetCaller = resolveTargetGooglePackage(callingPackage.orEmpty(), this)
     val targetPkg = resolveTargetGooglePackage(packageName, this)

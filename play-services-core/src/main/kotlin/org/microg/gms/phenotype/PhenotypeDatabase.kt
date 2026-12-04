@@ -660,10 +660,10 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         if (packageName.isEmpty() || packageName == "all" || caller == "com.google.android.apps.mobileutilities") return packageName
         // RE changes start
         val rawNamespace = packageName.substringBefore('#')
-        val namespace = resolveTargetGooglePackage(rawNamespace)
-        val targetCaller = resolveTargetGooglePackage(caller)
+        val namespace = resolveTargetGooglePackage(rawNamespace, storageContext)
+        val targetCaller = resolveTargetGooglePackage(caller, storageContext)
         if ('#' in packageName) {
-            val owner = resolveTargetGooglePackage(packageName.substringAfter('#', targetCaller))
+            val owner = resolveTargetGooglePackage(packageName.substringAfter('#', targetCaller), storageContext)
             return "$namespace#$owner"
         }
         val metadata = configurationMetadata(namespace) ?: return namespace
@@ -825,7 +825,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                                 packageName = name, version = row.getLong(1),
                                 baselineCl = row.getLong(5),
                                 // RE changes start
-                                androidPackageName = resolveTargetGooglePackage(row.getString(2))
+                                androidPackageName = resolveTargetGooglePackage(row.getString(2), storageContext)
                                 // RE changes end
                             ),
                             if (runtime != null) params else dynamic ?: params, heterodyne, runtime
@@ -2393,21 +2393,26 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 .appendPath(packageName).build(), null
         )
         // RE changes start
-        for (target in unresolveTargetGooglePackage(packageName)) {
+        val namespace = packageName.substringBefore('#')
+        val owner = if ('#' in packageName) packageName.substringAfter('#') else packageName
+        val ownerTargets = unresolveTargetGooglePackage(owner, context)
+        for (targetOwner in ownerTargets) {
+            val targetPackage = if ('#' in packageName) "$namespace#$targetOwner" else targetOwner
             context.contentResolver.notifyChange(
                 android.net.Uri.Builder().scheme("content").authority(PHENOTYPE_CONTENT_AUTHORITY)
-                    .appendPath(target).build(), null
+                    .appendPath(targetPackage).build(), null
             )
         }
         val updateIntent = Intent("com.google.android.gms.phenotype.UPDATE")
             .putExtra("com.google.android.gms.phenotype.PACKAGE_NAME", packageName)
         try {
-            for (target in unresolveTargetGooglePackage(packageName)) {
-                context.sendBroadcast(Intent(updateIntent).setPackage(target))
+            for (targetOwner in ownerTargets) {
+                context.sendBroadcast(Intent(updateIntent).setPackage(targetOwner))
             }
             val receivers = context.packageManager.queryBroadcastReceivers(updateIntent, 0)
             for (receiver in receivers) {
                 val pkg = receiver.activityInfo?.packageName ?: continue
+                if (pkg !in ownerTargets && pkg != owner) continue
                 val cls = receiver.activityInfo?.name ?: continue
                 val explicitIntent = Intent(updateIntent).setClassName(pkg, cls)
                 context.sendBroadcast(explicitIntent)
@@ -2628,14 +2633,14 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         if ('#' in packageName) {
             val namespace = packageName.substringBefore('#')
             val owner = packageName.substringAfter('#')
-            for (candidate in unresolveTargetGooglePackage(owner)) {
+            for (candidate in unresolveTargetGooglePackage(owner, context)) {
                 if (candidate == owner) continue
                 if (runCatching { pm.getPackageInfo(candidate, 0) }.isSuccess) {
                     aliases.add("$namespace#$candidate")
                 }
             }
         } else {
-            for (candidate in unresolveTargetGooglePackage(packageName)) {
+            for (candidate in unresolveTargetGooglePackage(packageName, context)) {
                 if (candidate == packageName) continue
                 if (runCatching { pm.getPackageInfo(candidate, 0) }.isSuccess) {
                     aliases.add(candidate)
