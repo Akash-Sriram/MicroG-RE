@@ -180,20 +180,32 @@ class AccountsFragment : PreferenceFragmentCompat() {
             val json = requireContext().contentResolver.openInputStream(uri)?.use { input ->
                 input.readBytes().toString(Charsets.UTF_8)
             } ?: ""
-            val restored = AccountBackup.restoreAccounts(requireContext(), json)
-            if (restored < 0) {
+            val restored = AccountBackup.restoreAccountsForUi(requireContext(), json)
+            if (restored == null) {
                 Snackbar.make(rootView, R.string.snackbar_accounts_import_failed, Snackbar.LENGTH_LONG).show()
                 return
             }
-            Snackbar.make(rootView, getString(R.string.snackbar_accounts_restored, restored), Snackbar.LENGTH_LONG).show()
-            updateSettings()
+            Snackbar.make(rootView, getString(R.string.snackbar_accounts_restored, restored.size), Snackbar.LENGTH_LONG).show()
+            updateSettings(forceRefresh = true)
+            // RE: Fetch userinfo and avatar bitmap for restored accounts, then rebind UI rows.
+            if (restored.isNotEmpty()) {
+                val appContext = requireContext().applicationContext
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        AccountBackup.refreshProfiles(appContext, restored)
+                    }
+                    if (refreshed && isAdded) {
+                        updateSettings(forceRefresh = true)
+                    }
+                }
+            }
         } catch (e: Exception) {
             Log.e(tag, "Failed to import accounts", e)
             Snackbar.make(rootView, R.string.snackbar_accounts_import_failed, Snackbar.LENGTH_LONG).show()
         }
     }
 
-    private fun updateSettings() {
+    private fun updateSettings(forceRefresh: Boolean = false) {
         val context = requireContext()
         val accountManager = AccountManager.get(context)
         val accounts = accountManager.getAccountsByType(AuthConstants.DEFAULT_ACCOUNT_TYPE).toList()
@@ -201,7 +213,7 @@ class AccountsFragment : PreferenceFragmentCompat() {
         val category = findPreference<PreferenceCategory>(KEY_CURRENT_ACCOUNTS) ?: return
         // Rebuilt only when they changed: rebuilt the same, the list still faded the rows out and in
         val names = accounts.map { it.name }
-        if (names == shownAccounts) return
+        if (!forceRefresh && names == shownAccounts) return
         shownAccounts = names
         category.removeAll()
         // Without accounts, the settings head the page: right under the title, as the accounts
