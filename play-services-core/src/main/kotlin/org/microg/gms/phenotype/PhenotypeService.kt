@@ -465,6 +465,7 @@ internal class PhenotypeServiceImpl(
     }
 
     override fun getStorageInfo(callbacks: IGetStorageInfoCallbacks?) {
+        Log.d(PHENOTYPE_LOG_TAG, "ENTER getStorageInfo: caller=$callingPackage")
         runOperation({ status, payload -> callbacks?.onStorageInfo(status, payload ?: byteArrayOf()) }) {
             context.getPhenotypeStorageInfo(database, callingPackage)
         }

@@ -2259,10 +2259,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
 
     fun publishCommittedConfiguration(context: Context, packageName: String) {
         copyCommittedPackageToDeviceStorage(context, packageName)
-        context.contentResolver.notifyChange(
-            android.net.Uri.Builder().scheme("content").authority(PHENOTYPE_CONTENT_AUTHORITY)
-                .appendPath(packageName).build(), null
-        )
+        context.notifyPhenotypeChange(packageName)
         for (target in listOf("com.google.android.apps.internal.mobdog", "com.google.android.apps.mobileutilities")) {
             try {
                 context.packageManager.getApplicationInfo(target, 0)
@@ -2425,7 +2422,9 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
         if (ownsTransaction) db.beginTransaction()
         val (metadata, flags) = try {
             val (version, token) = pendingVersionAndToken(packageName, user)
-            val currentFlags = LegacyConfigurationOptions.mergeFlags(packageName, getFlags(packageName, version, user))
+            val baseFlags = if (user.isNotEmpty()) getFlags(packageName, version, "") else emptyList()
+            val mergedUserFlags = mergeFlags(baseFlags, getFlags(packageName, version, user)).values.toList()
+            val currentFlags = LegacyConfigurationOptions.mergeFlags(packageName, mergedUserFlags)
             val currentOverrides = getFlagOverrides(packageName, user)
             val overrides = linkedMapOf<String, Flag>()
             for (flag in currentOverrides) {

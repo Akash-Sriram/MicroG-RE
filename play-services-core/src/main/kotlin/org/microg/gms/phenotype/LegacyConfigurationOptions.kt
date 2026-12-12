@@ -122,14 +122,6 @@ internal object LegacyConfigurationOptions {
             Flag("45651738", true, 0),
             Flag("45667364", true, 0),
         ),
-        "com.google.android.apps.photos" to arrayOf(
-            Flag("45617431", true, 0),
-            // Enable v3 movie editor; legacy MovieEditorActivity NPEs on a missing media extra
-            Flag("45410021", true, 0),
-            // Route highlight-video to the Varenyky local renderer
-            Flag("45735699", true, 0),
-            Flag("45709528", true, 0),
-        ),
         // Android Auto (Gearhead) — lift Car App Library API max for third-party apps.
         // Without this, AA falls back to baked-in default "DEFAULT:7, gearhead:8" which
         // blocks Spotify / YouTube Music (require minCarAppApiLevel=8).
@@ -181,6 +173,9 @@ internal object LegacyConfigurationOptions {
     }
 
     fun apply(packageName: String, configurations: Configurations): Configurations {
+        // Never re-inject static presets into delta snapshots; doing so causes clients calling
+        // getConfigurationSnapshotWithToken to see repeated phantom changes and loop.
+        if (configurations.field5) return configurations
         val legacyNames = namesByPackage[packageName] ?: return configurations
         val values = configurations.field4.orEmpty().toMutableList()
         val index = values.indexOfFirst { it.id == 0 }

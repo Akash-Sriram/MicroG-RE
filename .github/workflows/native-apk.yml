@@ -61,5 +61,4 @@ jobs:
         with:
           name: microg-re-native-apk
           path: dist/*.apk
-          archive: false
           if-no-files-found: error

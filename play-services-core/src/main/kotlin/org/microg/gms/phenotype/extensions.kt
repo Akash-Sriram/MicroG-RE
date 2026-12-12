@@ -35,6 +35,7 @@ import org.microg.gms.common.PackageUtils
 
 internal const val PHENOTYPE_LOG_TAG = "PhenotypeService"
 internal const val PHENOTYPE_CONTENT_AUTHORITY = "com.google.android.gms.phenotype"
+internal const val PHENOTYPE_PROVIDER_AUTHORITY = "${BuildConfig.BASE_PACKAGE_NAME}.android.gms.phenotype"
 internal const val PHENOTYPE_INTERNAL_PACKAGE_PREFIX = "__internal."
 internal const val PHENOTYPE_WILDCARD_USER = "*"
 internal const val PHENOTYPE_CURRENT_TOKEN_PREFIX = "CURRENT:"
@@ -48,7 +49,8 @@ internal val PHENOTYPE_FEATURES = arrayOf(
     Feature("sync_after_for_application_api", 1, true),
     Feature("set_app_wide_properties_api", 1, true),
     Feature("set_runtime_properties_api", 1, true),
-    Feature("get_storage_info_api", 1, true)
+    Feature("get_storage_info_api", 1, true),
+    Feature("get_registered_packages_api", 1, true)
 )
 
 internal object PhenotypeStatusCode {
@@ -312,8 +314,10 @@ internal fun Context.getPhenotypeStorageInfo(
         )
     }
     try {
+        val baselineCl = PhenotypeResourceReader(this).computeBaselineCl(callingPackage)
         val storageInfo = database.getOrCreateStorageInfo(this, callingPackage)
-        return storageInfo.toByteArray(this, PhenotypeResourceReader(this).computeBaselineCl(callingPackage))
+        Log.d(PHENOTYPE_LOG_TAG, "getPhenotypeStorageInfo: pkg=$callingPackage, baselineCl=$baselineCl")
+        return storageInfo.toByteArray(this, baselineCl)
     } catch (e: Exception) {
         throw PhenotypeException(PhenotypeStatusCode.STORAGE_INFO_FAILURE, "Failed to create storage info", e)
     }
@@ -363,9 +367,9 @@ internal fun <T> LifecycleOwner.runPhenotypeOperation(
 internal fun Context.notifyPhenotypeChange(packageName: String?) {
     try {
         val uri = if (packageName == null) {
-            Uri.parse("content://$PHENOTYPE_CONTENT_AUTHORITY")
+            Uri.parse("content://$PHENOTYPE_PROVIDER_AUTHORITY")
         } else {
-            Uri.parse("content://$PHENOTYPE_CONTENT_AUTHORITY/${Uri.encode(packageName)}")
+            Uri.parse("content://$PHENOTYPE_PROVIDER_AUTHORITY/${Uri.encode(packageName)}")
         }
         contentResolver.notifyChange(uri, null)
     } catch (e: Exception) {
