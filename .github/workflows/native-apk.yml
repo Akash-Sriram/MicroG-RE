@@ -1,0 +1,65 @@
+name: Native MicroG-RE APK
+
+on:
+  push:
+    branches:
+      - native
+  workflow_dispatch:
+    inputs:
+      abi:
+        description: "Target ABI (arm64-v8a for fast test builds, or universal)"
+        type: choice
+        default: "arm64-v8a"
+        options:
+          - "arm64-v8a"
+          - "universal"
+
+concurrency:
+  group: native-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: "Build APK (${{ inputs.abi || 'arm64-v8a' }})"
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_MICROG_VERSION_WITHOUT_GIT: 1
+
+    steps:
+      - name: "Free disk space"
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go
+
+      - name: "Checkout sources"
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: "Setup Java"
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: "Setup Gradle"
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: "Build MicroG-RE APK"
+        run: |
+          ABI="${{ inputs.abi || 'arm64-v8a' }}"
+          if [ "$ABI" = "universal" ]; then
+            ./gradlew --no-daemon :play-services-core:assembleDefaultRelease
+          else
+            ./gradlew --no-daemon :play-services-core:assembleDefaultRelease -Pabi="$ABI"
+          fi
+          mkdir -p dist
+          cp play-services-core/build/outputs/apk/default/release/*.apk dist/
+          ls -lh dist/
+
+      - name: "Upload APK artifact"
+        uses: actions/upload-artifact@v7
+        with:
+          name: microg-re-native-apk
+          path: dist/*.apk
+          archive: false
+          if-no-files-found: error
