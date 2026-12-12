@@ -34,9 +34,13 @@ import org.microg.gms.utils.warnOnTransactionIssues
 
 class PhenotypeService : BaseService(PHENOTYPE_LOG_TAG, GmsService.PHENOTYPE) {
     override fun handleServiceRequest(callback: IGmsCallbacks, request: GetServiceRequest?, service: GmsService?) {
-        val packageName = PackageUtils.getAndCheckCallingPackage(this, request?.packageName)
+        val suggested = request?.packageName?.takeUnless { pkg ->
+            val realUidPkg = PackageUtils.firstPackageFromUserId(this, Binder.getCallingUid())
+            !realUidPkg.isNullOrEmpty() && realUidPkg != pkg && resolveTargetGooglePackage(realUidPkg, this) == pkg
+        }
+        val packageName = PackageUtils.getAndCheckCallingPackageWithoutSpoofing(this, suggested)
         val connectionInfo = ConnectionInfo().apply { features = PHENOTYPE_FEATURES }
-        Log.d(PHENOTYPE_LOG_TAG, "handleServiceRequest: packageName=$packageName, requestPkg=${request?.packageName}, callingUid=${Binder.getCallingUid()}")
+        Log.d(PHENOTYPE_LOG_TAG, "handleServiceRequest: realPackage=$packageName, requestPkg=${request?.packageName}, callingUid=${Binder.getCallingUid()}")
         callback.onPostInitCompleteWithConnectionInfo(0, PhenotypeServiceImpl(this, packageName, lifecycle).asBinder(), connectionInfo)
     }
 }

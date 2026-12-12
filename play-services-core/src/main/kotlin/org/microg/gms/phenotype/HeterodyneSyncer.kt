@@ -176,7 +176,10 @@ internal class HeterodyneSyncer(private val context: Context) {
         val request = requireNotNull(result.request)
         val unavailablePackages = packageCount * result.unavailableAccounts
         status.packagesToSync = request.packages.size + unavailablePackages
-        processSyncResponse(result.response!!, request, result.registrationRevisions, result.users, status, retryAllPending)
+        processSyncResponse(
+            result.response!!, request, result.registrationRevisions,
+            result.users, status, retryAllPending, result.remoteToLocalPackages
+        )
         status.packagesFailed += unavailablePackages
         val resultCode = if (status.packagesFailed > 0) RESULT_PARTIAL_SUCCESS else RESULT_SUCCESS
         return SyncResult(resultCode, status, retryDelaySeconds = result.retryDelaySeconds)
@@ -202,13 +205,17 @@ internal class HeterodyneSyncer(private val context: Context) {
         registrationRevisions: Map<String, Long>,
         users: List<String>,
         status: SyncStatus,
-        retryAllPending: Boolean
+        retryAllPending: Boolean,
+        remoteToLocalPackages: Map<String, List<String>> = emptyMap()
     ) {
         val db = database.writableDatabase
         val changedPackages = mutableSetOf<String>()
         val accounts = users.filter { it.isNotEmpty() }
         fun identity(version: PackageVersion): Triple<String?, Long?, Int> =
             Triple(version.packageName, version.version, version.signatureInfo?.accountIndex ?: 0)
+
+        fun localPackagesFor(remotePackage: String): List<String> =
+            remoteToLocalPackages[remotePackage] ?: listOf(remotePackage)
 
         fun userFor(version: PackageVersion): String {
             val index = version.signatureInfo?.accountIndex ?: 0
@@ -219,7 +226,8 @@ internal class HeterodyneSyncer(private val context: Context) {
         }
 
         val requested = request.packages.map { requireNotNull(it.version) }.associateBy { identity(it) }
-        require(registrationRevisions.keys == requested.values.map { requireNotNull(it.packageName) }.toSet()) {
+        val expectedRevisionPackages = requested.values.flatMap { localPackagesFor(requireNotNull(it.packageName)) }.toSet()
+        require(registrationRevisions.keys == expectedRevisionPackages) {
             "Missing request registrations"
         }
         val returned = mutableSetOf<Triple<String?, Long?, Int>>()
@@ -236,8 +244,15 @@ internal class HeterodyneSyncer(private val context: Context) {
                 val key = identity(version)
                 require(key in requested) { "Unrequested configuration package" }
                 require(returned.add(key)) { "Duplicate configuration response" }
-                if (processConfigPackage(db, response, configPackage, userFor(version), status)) {
-                    changedPackages.add(requireNotNull(version.packageName))
+                val remoteName = requireNotNull(version.packageName)
+                val user = userFor(version)
+                for (localName in localPackagesFor(remoteName)) {
+                    val localizedConfigPackage = if (localName == remoteName) configPackage else {
+                        configPackage.copy(version = version.copy(packageName = localName))
+                    }
+                    if (processConfigPackage(db, response, localizedConfigPackage, user, status)) {
+                        changedPackages.add(localName)
+                    }
                 }
             }
 
@@ -246,15 +261,20 @@ internal class HeterodyneSyncer(private val context: Context) {
                     status.packagesFailed++
                     continue
                 }
-                if (key !in returned) {
-                    db.update(
-                        PhenotypeDatabase.TABLE_EXPERIMENT_TOKENS, ContentValues().apply {
-                            put(PhenotypeDatabase.COL_SERVING_VERSION, response.serverTimestamp ?: 0L)
-                        }, "packageName = ? AND version = ? AND user = ? AND isCommitted = 0",
-                        arrayOf(requireNotNull(version.packageName), version.version.toString(), userFor(version))
-                    )
+                val remoteName = requireNotNull(version.packageName)
+                val ver = requireNotNull(version.version)
+                val user = userFor(version)
+                for (localName in localPackagesFor(remoteName)) {
+                    if (key !in returned) {
+                        db.update(
+                            PhenotypeDatabase.TABLE_EXPERIMENT_TOKENS, ContentValues().apply {
+                                put(PhenotypeDatabase.COL_SERVING_VERSION, response.serverTimestamp ?: 0L)
+                            }, "packageName = ? AND version = ? AND user = ? AND isCommitted = 0",
+                            arrayOf(localName, ver.toString(), user)
+                        )
+                    }
+                    database.markPackageSyncedDirect(db, localName, ver)
                 }
-                database.markPackageSyncedDirect(db, requireNotNull(version.packageName), requireNotNull(version.version))
                 status.packagesSynced++
             }
 
@@ -280,7 +300,10 @@ internal class HeterodyneSyncer(private val context: Context) {
             database.publishSharedConfigurations(
                 context,
                 requested.values.filter { identity(it).third !in failedAccounts }
-                    .map { version -> requireNotNull(version.packageName) to userFor(version) },
+                    .flatMap { version ->
+                        val user = userFor(version)
+                        localPackagesFor(requireNotNull(version.packageName)).map { it to user }
+                    },
                 response.serverTimestamp ?: 0L
             )
         } finally {

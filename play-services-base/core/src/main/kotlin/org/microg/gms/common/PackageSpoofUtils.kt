@@ -41,6 +41,15 @@ object PackageSpoofUtils {
     private val spoofedPackageNameCache = HashMap<String, String>()
     private val spoofedPackageSignatureCache = HashMap<String, String>()
 
+    @JvmStatic
+    fun hasSpoofedPackageName(
+        packageManager: PackageManager,
+        realPackageName: String?
+    ): Boolean {
+        if (realPackageName.isNullOrEmpty()) return false
+        return !getSpoofedPackageName(packageManager, realPackageName).isNullOrEmpty()
+    }
+
     /**
      * spoof the package name of a package, if a spoofed name is set
      *

@@ -77,17 +77,17 @@ internal object PhenotypeRegistrar {
 
     private fun registerForPackage(context: Context, info: PackageInfo): FetchReason {
         val packageName = info.packageName
-        // RE changes start
-        val targetPackage = resolveTargetGooglePackage(packageName)
-        // RE changes end
-        @Suppress("DEPRECATION")
-        val isGoogle = info.signatures.orEmpty().any { isGooglePackage(targetPackage, CertData(it.toByteArray())) }
-        // RE changes start
-        val isModded = isModdedGooglePackage(packageName)
-        if (!isGoogle && !isModded) {
-            return FetchReason.UNSPECIFIED
+        val isModded = isModdedGooglePackage(packageName, context)
+        if (!isModded) {
+            if (!allowOfficialGooglePackages(context) && packageName != context.packageName) {
+                return FetchReason.UNSPECIFIED
+            }
+            @Suppress("DEPRECATION")
+            val isGoogle = info.signatures.orEmpty().any { isGooglePackage(packageName, CertData(it.toByteArray())) }
+            if (!isGoogle && packageName != context.packageName) {
+                return FetchReason.UNSPECIFIED
+            }
         }
-        // RE changes end
         val reader = PhenotypeResourceReader(context)
         val registrations = reader.readRegistrations(info)
         val database = PhenotypeDatabase.getInstance(context)
@@ -103,10 +103,17 @@ internal object PhenotypeRegistrar {
             database.resolvePackageName(requireNotNull(it.configPackage), packageName)
         }
         unregisterStaleResources(database, packageName, currentPackages)
-        if (targetPackage != packageName) {
-            unregisterStaleResources(database, targetPackage, currentPackages)
-        }
         return reason
+    }
+
+    private fun allowOfficialGooglePackages(context: Context): Boolean {
+        if (context.packageName == "com.google.android.gms") return true
+        return try {
+            context.packageManager.getPackageInfo("com.google.android.gms", 0)
+            false
+        } catch (_: PackageManager.NameNotFoundException) {
+            true
+        }
     }
 
     fun registerAll(context: Context, triggerSync: Boolean = true) {
@@ -124,8 +131,16 @@ internal object PhenotypeRegistrar {
             }
         }
         var reason = FetchReason.UNSPECIFIED
+        val allowOfficial = allowOfficialGooglePackages(context)
+        val registeredOwners = hashSetOf<String>()
         for (info in packages.values) {
             try {
+                if (info.packageName == context.packageName ||
+                    isModdedGooglePackage(info.packageName, context) ||
+                    allowOfficial
+                ) {
+                    registeredOwners.add(info.packageName)
+                }
                 val entryReason = registerForPackage(context, info)
                 if (entryReason.value > reason.value) reason = entryReason
             } catch (e: Exception) {
@@ -133,7 +148,7 @@ internal object PhenotypeRegistrar {
             }
         }
         val database = PhenotypeDatabase.getInstance(context)
-        for (owner in database.getResourceRegistrationOwners() - packages.keys) {
+        for (owner in database.getResourceRegistrationOwners() - registeredOwners) {
             unregisterStaleResources(database, owner, emptySet())
         }
         if (triggerSync && reason != FetchReason.UNSPECIFIED) PhenotypeSyncDebouncer.trigger(context, reason)

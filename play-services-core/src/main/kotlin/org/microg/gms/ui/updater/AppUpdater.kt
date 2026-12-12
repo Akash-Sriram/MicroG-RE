@@ -127,24 +127,14 @@ object AppUpdater {
     /** Called when the settings activity launches. Checks for updates and prompts if needed. */
     @JvmStatic
     fun checkOnLaunch(activity: Activity) {
-        if (maybeWarnWrongAbiVariant(activity)) return
-        val intent = activity.intent
-        val force = intent?.getBooleanExtra(EXTRA_CHECK_UPDATE, false) == true
-        intent?.removeExtra(EXTRA_CHECK_UPDATE)
-        if (force) {
-            check(activity, force = true)
-            return
-        }
-        if (System.currentTimeMillis() - readUpdater(activity, Updater.LAST_CHECK, default = 0L) { it.getLong(0) } < UPDATE_COOLDOWN_MS) {
-            return
-        }
-        check(activity, force = false)
+        // Standalone fork: do not check upstream MorpheApp/MicroG-RE releases on launch.
+        maybeWarnWrongAbiVariant(activity)
     }
 
     /** Manual "Check for updates" action: always runs and reports the result. */
     @JvmStatic
     fun checkManually(activity: Activity) {
-        check(activity, force = true, manual = true)
+        toast(activity, R.string.update_check_failed)
     }
 
     /** Downloads [update] and hands the APK to the system installer. */
@@ -826,9 +816,8 @@ object AppUpdater {
         includePrerelease: Boolean,
         strictVariantMatch: Boolean = false
     ): UpdateInfo? {
-        return fetchReleases(includePrerelease).mapNotNull {
-            parseReleaseObject(it, noiconVariant, strictVariantMatch)
-        }.maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
+        // Standalone fork: upstream release checks disabled.
+        return null
     }
 
     /**

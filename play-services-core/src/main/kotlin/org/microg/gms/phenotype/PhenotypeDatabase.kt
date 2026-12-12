@@ -46,7 +46,11 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
 
     private class SyncRegistrationChangedException : IllegalStateException("Registration changed during sync")
 
-    data class SyncRequestSnapshot(val request: SyncRequest, val registrationRevisions: Map<String, Long>)
+    data class SyncRequestSnapshot(
+        val request: SyncRequest,
+        val registrationRevisions: Map<String, Long>,
+        val remoteToLocalPackages: Map<String, List<String>> = emptyMap()
+    )
 
     private fun invalidateSyncRegistration(packageName: String) {
         synchronized(syncRegistrations) { syncRegistrations.revisions.remove(packageName) }
@@ -660,18 +664,19 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
 
     fun resolvePackageName(packageName: String, caller: String): String {
         if (packageName.isEmpty() || packageName == "all" || caller == "com.google.android.apps.mobileutilities") return packageName
-        // RE changes start
         val namespace = packageName.substringBefore('#')
-        val targetCaller = resolveTargetGooglePackage(caller)
         if ('#' in packageName) {
-            val owner = resolveTargetGooglePackage(packageName.substringAfter('#', targetCaller))
-            return "$namespace#$owner"
+            val suffix = packageName.substringAfter('#')
+            val spoofedCaller = resolveTargetGooglePackage(caller, storageContext)
+            if (suffix == spoofedCaller && spoofedCaller != caller && !packageExists(packageName)) {
+                val localCandidate = "$namespace#$caller"
+                if (packageExists(localCandidate)) return localCandidate
+            }
+            return packageName
         }
         val metadata = configurationMetadata(namespace) ?: return packageName
-        val subpackage = metadata.subpackage ?: return packageName
-        val owner = if (subpackage.forceCaller == true) targetCaller else targetCaller
-        return "$namespace#$owner"
-        // RE changes end
+        if (metadata.subpackage == null) return packageName
+        return "$namespace#$caller"
     }
 
     fun allowsThirdPartyNamespace(namespace: String): Boolean {
@@ -803,6 +808,7 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
             )
 
             val registrations = mutableMapOf<String, RequestRegistration>()
+            val remoteToLocalPackages = mutableMapOf<String, MutableList<String>>()
             val partitionTags = mutableMapOf<ConfigurationKey, MutableList<PartitionTag>>()
             val tokensTags = mutableMapOf<ConfigurationKey, ByteString>()
             for (batch in names.chunked(SYNC_QUERY_BATCH_SIZE)) {
@@ -817,17 +823,23 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     while (row.moveToNext()) {
                         val name = row.getString(0)
                         check(row.getLong(1) == packageVersions[name]) { "Registration changed before sync" }
+                        val realAndroidPackage = row.getString(2)
+                        val spoofedPackage = resolveTargetGooglePackage(realAndroidPackage, storageContext)
+                        val remoteName = if (spoofedPackage != realAndroidPackage && name.endsWith("#$realAndroidPackage")) {
+                            name.removeSuffix("#$realAndroidPackage") + "#$spoofedPackage"
+                        } else {
+                            name
+                        }
+                        remoteToLocalPackages.getOrPut(remoteName) { mutableListOf() }.add(name)
                         val params = if (row.isNull(3)) null else row.getBlob(3).toByteString()
                         val dynamic = if (row.isNull(4)) null else row.getBlob(4).toByteString()
                         val heterodyne = if (row.isNull(6)) null else row.getBlob(6).toByteString()
                         val runtime = if (row.isNull(7)) null else row.getBlob(7).toByteString()
                         registrations[name] = RequestRegistration(
                             PackageVersion(
-                                packageName = name, version = row.getLong(1),
+                                packageName = remoteName, version = row.getLong(1),
                                 baselineCl = row.getLong(5),
-                                // RE changes start
-                                androidPackageName = resolveTargetGooglePackage(row.getString(2))
-                                // RE changes end
+                                androidPackageName = spoofedPackage
                             ),
                             if (runtime != null) params else dynamic ?: params, heterodyne, runtime
                         )
@@ -870,10 +882,13 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                     }
                 }
             }
+            val sentKeys = hashSetOf<Pair<String, String>>()
             val requests = mutableListOf<PackageRequest>()
             for (name in names) {
                 val registration = registrations.getValue(name)
+                val remoteName = requireNotNull(registration.version.packageName)
                 for (user in users) {
+                    if (!sentKeys.add(remoteName to user)) continue
                     val key = ConfigurationKey(name, packageVersions.getValue(name), user)
                     requests.add(
                         PackageRequest(
@@ -895,7 +910,8 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 while (cursor.moveToNext()) {
                     try {
                         val decoded = AppWideProperties.ADAPTER.decode(cursor.getBlob(1))
-                        properties[cursor.getString(0)] = AppWideProperties(decoded.properties ?: ByteString.EMPTY)
+                        val propKey = resolveTargetGooglePackage(cursor.getString(0), storageContext)
+                        properties[propKey] = AppWideProperties(decoded.properties ?: ByteString.EMPTY)
                     } catch (_: java.io.IOException) {
                         Log.w(PHENOTYPE_LOG_TAG, "Ignoring malformed application-wide properties")
                     }
@@ -919,7 +935,9 @@ internal class PhenotypeDatabase(private val storageContext: Context) : SQLiteOp
                 SyncRequest(
                     clientInfo = clientInfo, packages = requests, bytesTag = requestTag,
                     fetchReason = reason, appProperties = properties
-                ), revisions
+                ),
+                revisions,
+                remoteToLocalPackages
             )
         } finally {
             db.endTransaction()

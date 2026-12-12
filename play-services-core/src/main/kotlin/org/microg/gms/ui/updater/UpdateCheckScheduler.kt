@@ -44,17 +44,11 @@ object UpdateCheckScheduler {
      */
     @JvmStatic
     fun schedule(context: Context) {
-        // The pending intent lasts as long as the alarm: a reboot or force stop clears both.
-        if (findPendingIntent(context, PendingIntent.FLAG_NO_CREATE) != null) return
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pending = findPendingIntent(context, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        // Inexact repeating alarm: low battery impact; may be deferred slightly while dozing.
-        alarmManager.setInexactRepeating(
-            AlarmManager.RTC_WAKEUP,
-            System.currentTimeMillis() + INTERVAL_MS,
-            INTERVAL_MS,
-            pending
-        )
+        // Standalone fork: upstream update polling is disabled.
+        findPendingIntent(context, PendingIntent.FLAG_NO_CREATE)?.let { pending ->
+            (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(pending)
+            pending.cancel()
+        }
     }
 
     /** Returns null only with [PendingIntent.FLAG_NO_CREATE], when there is no pending intent yet. */
@@ -73,32 +67,10 @@ object UpdateCheckScheduler {
 class UpdateCheckReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        // Schedule after a reboot, which clears alarms, or after an in-place upgrade on
-        // devices that cleared them.
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
             intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            UpdateCheckScheduler.schedule(context)
             org.microg.gms.ui.LauncherEntries.sync(context)
-            return
         }
-        if (intent?.action != UpdateCheckScheduler.ACTION_CHECK) return
-
-        val pendingResult = goAsync()
-        Thread {
-            try {
-                val noiconVariant =
-                    context.resources.getBoolean(com.google.android.gms.R.bool.hide_launcher_icon_available)
-                val includePrerelease = AppUpdater.includePrerelease(context)
-                val update = AppUpdater.fetchLatestUpdate(noiconVariant, includePrerelease)
-                AppUpdater.rememberLatest(context, update, includePrerelease)
-                if (update == null || !AppUpdater.isNewerThanInstalled(update)) return@Thread
-                val ignored = AppUpdater.ignoredVersion(context)
-                if (ignored != null && AppUpdater.compareVersions(update.version, ignored) <= 0) return@Thread
-                AppUpdater.postUpdateNotification(context, update)
-            } finally {
-                pendingResult.finish()
-            }
-        }.start()
     }
 }

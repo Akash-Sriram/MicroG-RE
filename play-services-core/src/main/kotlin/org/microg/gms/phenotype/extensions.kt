@@ -79,13 +79,13 @@ internal fun Context.verifyPhenotypeCaller(callingPackage: String?) {
     if (Binder.getCallingUid() != Process.myUid()) {
         val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
         // RE changes start
-        if (uidPackages.any { isModdedGooglePackage(it) }) return
-        if (callingPackage != null && isModdedGooglePackage(callingPackage)) return
+        if (uidPackages.any { isModdedGooglePackage(it, this) }) return
+        if (callingPackage != null && isModdedGooglePackage(callingPackage, this)) return
         if (callingPackage != null && uidPackages.any {
             resolveTargetGooglePackage(it, this) == resolveTargetGooglePackage(callingPackage, this)
         }) return
         // RE changes end
-        PackageUtils.getAndCheckCallingPackage(this, callingPackage)
+        PackageUtils.getAndCheckCallingPackageWithoutSpoofing(this, callingPackage)
     }
 }
 
@@ -93,19 +93,21 @@ internal fun Context.assertPhenotypeFirstParty() {
     if (Binder.getCallingUid() != Process.myUid()) {
         val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
         // RE changes start
-        if (uidPackages.any { isModdedGooglePackage(it) }) return
+        if (uidPackages.any { isModdedGooglePackage(it, this) }) return
         // RE changes end
         PackageUtils.assertGooglePackagePermission(this, GooglePackagePermission.APP_CERT)
     }
 }
 
 // RE changes start
-internal fun isModdedGooglePackage(packageName: String): Boolean {
+internal fun isModdedGooglePackage(packageName: String, context: Context? = null): Boolean {
+    if (context != null && PackageSpoofUtils.hasSpoofedPackageName(context.packageManager, packageName)) {
+        return true
+    }
     return packageName.startsWith("app.morphe.") ||
             packageName.startsWith("app.revanced.") ||
             packageName.startsWith("app.rvx.") ||
-            packageName == "app.morphe.android.apps.photos" ||
-            PackageUtils.KNOWN_GOOGLE_PACKAGES.containsKey(packageName)
+            packageName == "app.morphe.android.apps.photos"
 }
 
 internal fun resolveTargetGooglePackage(packageName: String, context: Context? = null): String {
@@ -157,8 +159,8 @@ internal fun Context.assertPhenotypeNamespaceAccess(
     if (Binder.getCallingUid() == Process.myUid()) return
     val uidPackages = packageManager.getPackagesForUid(Binder.getCallingUid()).orEmpty()
     // RE changes start
-    if (uidPackages.any { isModdedGooglePackage(it) }) return
-    if (callingPackage != null && isModdedGooglePackage(callingPackage)) return
+    if (uidPackages.any { isModdedGooglePackage(it, this) }) return
+    if (callingPackage != null && isModdedGooglePackage(callingPackage, this)) return
     if (packageName.isNullOrEmpty()) return
     val targetCaller = resolveTargetGooglePackage(callingPackage.orEmpty(), this)
     val targetPkg = resolveTargetGooglePackage(packageName, this)

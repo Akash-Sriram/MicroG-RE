@@ -63,7 +63,8 @@ internal class PhenotypeSyncClient(private val context: Context) {
         val request: SyncRequest? = null,
         val registrationRevisions: Map<String, Long> = emptyMap(),
         val users: List<String> = emptyList(),
-        val unavailableAccounts: Int = 0
+        val unavailableAccounts: Int = 0,
+        val remoteToLocalPackages: Map<String, List<String>> = emptyMap()
     ) {
         val isSuccess: Boolean get() = httpStatusCode in 200..299 && response != null
     }
@@ -112,7 +113,8 @@ internal class PhenotypeSyncClient(private val context: Context) {
         }
         return result.copy(
             request = request, registrationRevisions = snapshot.registrationRevisions,
-            users = users, unavailableAccounts = unavailable
+            users = users, unavailableAccounts = unavailable,
+            remoteToLocalPackages = snapshot.remoteToLocalPackages
         )
     }
 
