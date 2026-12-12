@@ -15,8 +15,13 @@ import android.os.ParcelFileDescriptor
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
 import android.util.Log
 import java.io.File
+import java.io.FileNotFoundException
 
 class FontsProvider : ContentProvider() {
+
+    private val catalog: FontCatalog by lazy {
+        FontCatalog(requireNotNull(context))
+    }
 
     override fun onCreate(): Boolean {
         Log.d(TAG, "onCreate")
@@ -35,21 +40,34 @@ class FontsProvider : ContentProvider() {
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor {
-        Log.e(TAG, "query: $uri ${projection?.toList()} $selection ${selectionArgs?.joinToString(prefix = "[", postfix = "]")}")
-        val cursor = MatrixCursor(COLUMNS)
-        // We could also return an empty cursor here, but some apps have been reported to crash
-        // when their expected font is not returned by Google's font provider.
-        cursor.addRow(
-            arrayOf(
-                1337L, // file_id
-                0, // font_ttc_index
-                null, // font_variation_settings
-                400, // font_weight
-                0, // font_italic
-                0, // result_code: RESULT_CODE_OK
-            )
-        )
+        val rawQuery = selectionArgs?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: uri.getQueryParameter("query")?.takeIf { it.isNotBlank() }
+            ?: selection?.takeIf { it.isNotBlank() && '?' !in it && !it.startsWith("query", ignoreCase = true) }
+        Log.d(TAG, "query: uri=$uri rawQuery=$rawQuery selectionArgs=${selectionArgs?.joinToString(prefix = "[", postfix = "]")}")
+
+        val columns = projection?.takeIf { it.isNotEmpty() } ?: COLUMNS
+        val cursor = MatrixCursor(columns)
+        val resolved = rawQuery?.let { catalog.resolve(it) }
+        if (resolved != null) {
+            cursor.addRow(buildRow(columns, resolved.fileId, resolved.weight, resolved.italic, RESULT_CODE_OK))
+        } else {
+            cursor.addRow(buildRow(columns, FontCatalog.LEGACY_ROBOTO_FILE_ID, 400, 0, RESULT_CODE_OK))
+        }
         return cursor
+    }
+
+    private fun buildRow(columns: Array<out String>, fileId: Long, weight: Int, italic: Int, resultCode: Int): Array<Any?> {
+        return Array(columns.size) { index ->
+            when (columns[index]) {
+                "_id", "file_id" -> fileId
+                "font_ttc_index" -> 0
+                "font_variation_settings" -> null
+                "font_weight" -> weight
+                "font_italic" -> italic
+                "result_code" -> resultCode
+                else -> null
+            }
+        }
     }
 
     override fun insert(uri: Uri, values: ContentValues?): Uri {
@@ -79,12 +97,16 @@ class FontsProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
         Log.d(TAG, "openFile: $uri mode: $mode")
-        val file = File("/system/fonts/Roboto-Regular.ttf")
+        val fileId = uri.lastPathSegment?.toLongOrNull()
+        val file = fileId?.let { catalog.openCachedFile(it) }
+            ?: File("/system/fonts/Roboto-Regular.ttf").takeIf { it.isFile }
+            ?: throw FileNotFoundException("Font file not found for $uri")
         return ParcelFileDescriptor.open(file, MODE_READ_ONLY)
     }
 
     companion object {
         private const val TAG = "FontsProvider"
+        private const val RESULT_CODE_OK = 0
         private val COLUMNS = arrayOf(
             "file_id",
             "font_ttc_index",
