@@ -43,6 +43,25 @@ jobs:
 
       - name: "Setup Gradle"
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+
+      - name: "Configure Maven Central mirror for CI"
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def rewriteRepos = { repos ->
+              repos.withType(MavenArtifactRepository).configureEach { repo ->
+                  if (repo.url.toString().startsWith("https://repo.maven.apache.org")) {
+                      repo.url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          gradle.beforeProject { project ->
+              rewriteRepos(project.buildscript.repositories)
+              rewriteRepos(project.repositories)
+          }
+          EOF
 
       - name: "Build MicroG-RE APK"
         run: |
