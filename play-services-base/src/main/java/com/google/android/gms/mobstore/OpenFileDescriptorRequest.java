@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: 2026 microG Project Team
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+package com.google.android.gms.mobstore;
+
+import android.net.Uri;
+import android.os.Parcel;
+
+import androidx.annotation.NonNull;
+
+import com.google.android.gms.common.internal.safeparcel.AbstractSafeParcelable;
+import com.google.android.gms.common.internal.safeparcel.SafeParcelable;
+import com.google.android.gms.common.internal.safeparcel.SafeParcelableCreatorAndWriter;
+
+import org.microg.gms.common.Hide;
+
+@Hide
+@SafeParcelable.Class
+public class OpenFileDescriptorRequest extends AbstractSafeParcelable {
+
+    public static final int MODE_READ = 0;
+    public static final int MODE_WRITE = 1;
+
+    @Field(1)
+    public final Uri uri;
+
+    @Field(2)
+    public final int mode;
+
+    @Constructor
+    public OpenFileDescriptorRequest(@Param(1) Uri uri, @Param(2) int mode) {
+        this.uri = uri;
+        this.mode = mode;
+    }
+
+    @Override
+    public void writeToParcel(@NonNull Parcel dest, int flags) {
+        CREATOR.writeToParcel(this, dest, flags);
+    }
+
+    public static final SafeParcelableCreatorAndWriter<OpenFileDescriptorRequest> CREATOR = findCreator(OpenFileDescriptorRequest.class);
+}
