@@ -30,7 +30,6 @@ import com.google.android.gms.auth.aang.GetTokenResponse
 import com.google.android.gms.auth.aang.GoogleAccount
 import com.google.android.gms.auth.aang.HasCapabilitiesRequest
 import com.google.android.gms.auth.aang.Oauth2TokenMetadata
-import com.google.android.gms.auth.aang.ProfileData
 import com.google.android.gms.auth.aang.SyncAccountStateRequest
 import com.google.android.gms.auth.aang.SyncAccountStateResponse
 import com.google.android.gms.auth.aang.internal.IGoogleAuthAangCallbacks
@@ -226,8 +225,8 @@ internal class GoogleAuthAangServiceImpl(
     override fun hasCapabilities(callbacks: IGoogleAuthAangCallbacks?, request: HasCapabilitiesRequest?) {
         lifecycleScope.launch(Dispatchers.IO) {
             val googleAccount = request?.account
-            val capability = request?.capability
-            if (googleAccount == null || googleAccount.name.isNullOrEmpty() || capability.isNullOrEmpty()) {
+            val capabilities = request?.capabilities?.filter { it.isNotBlank() }.orEmpty()
+            if (googleAccount == null || googleAccount.name.isNullOrEmpty() || capabilities.isEmpty()) {
                 runCatching {
                     callbacks?.onHasCapabilitiesComplete(Status(CommonStatusCodes.DEVELOPER_ERROR, "Invalid request"), 3)
                 }
@@ -238,10 +237,10 @@ internal class GoogleAuthAangServiceImpl(
                 val androidAccount = Account(googleAccount.name, accountType)
                 val legacyRequest = LegacyHasCapabilitiesRequest().apply {
                     this.account = androidAccount
-                    this.capabilities = arrayOf(capability)
+                    this.capabilities = capabilities.toTypedArray()
                 }
                 val result = HasCapabilitiesHandler(context).handle(legacyRequest)
-                Log.d(TAG, "hasCapabilities(${googleAccount.name}, $capability) = $result")
+                Log.d(TAG, "hasCapabilities(${googleAccount.name}, $capabilities) = $result")
                 callbacks?.onHasCapabilitiesComplete(Status.SUCCESS, result)
             } catch (e: Exception) {
                 Log.w(TAG, "hasCapabilities failed for ${googleAccount.name}", e)
@@ -272,17 +271,11 @@ internal class GoogleAuthAangServiceImpl(
                     return@launch
                 }
 
-                val snapshot = OwnerProfileHelper.getOrRefreshSnapshot(context, localAccount)
-                val profile = snapshot?.let {
-                    if (it.displayName == null && it.givenName == null && it.familyName == null && it.avatarUrl == null) {
-                        null
-                    } else {
-                        ProfileData(it.displayName, it.givenName, it.familyName, it.avatarUrl, null)
-                    }
-                }
+                // Wire tx 4/5 AccountData + ProfileData encodes restriction status & optional localized UI message;
+                // no custom restriction message means the account has no capability restriction.
                 callbacks?.onSyncAccountStateComplete(
                     Status.SUCCESS,
-                    SyncAccountStateResponse(AccountData(false, false), profile)
+                    SyncAccountStateResponse(AccountData(false, false), null)
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "syncAccountState failed for ${googleAccount.name}", e)

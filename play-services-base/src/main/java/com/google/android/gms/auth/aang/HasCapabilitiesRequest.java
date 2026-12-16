@@ -15,6 +15,8 @@ import com.google.android.gms.common.internal.safeparcel.SafeParcelableCreatorAn
 
 import org.microg.gms.common.Hide;
 
+import java.util.List;
+
 @Hide
 @SafeParcelable.Class
 public class HasCapabilitiesRequest extends AbstractSafeParcelable {
@@ -23,15 +25,15 @@ public class HasCapabilitiesRequest extends AbstractSafeParcelable {
     public final GoogleAccount account;
 
     @Field(2)
-    public final String capability;
+    public final List<String> capabilities;
 
     @Constructor
     public HasCapabilitiesRequest(
             @Param(1) GoogleAccount account,
-            @Param(2) String capability
+            @Param(2) List<String> capabilities
     ) {
         this.account = account;
-        this.capability = capability;
+        this.capabilities = capabilities;
     }
 
     @Override

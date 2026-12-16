@@ -15,8 +15,6 @@ import com.google.android.gms.common.internal.safeparcel.SafeParcelableCreatorAn
 
 import org.microg.gms.common.Hide;
 
-import java.util.List;
-
 @Hide
 @SafeParcelable.Class
 public class SyncAccountStateRequest extends AbstractSafeParcelable {
@@ -25,15 +23,15 @@ public class SyncAccountStateRequest extends AbstractSafeParcelable {
     public final GoogleAccount account;
 
     @Field(2)
-    public final List<String> scopesOrCapabilities;
+    public final String languageTag;
 
     @Constructor
     public SyncAccountStateRequest(
             @Param(1) GoogleAccount account,
-            @Param(2) List<String> scopesOrCapabilities
+            @Param(2) String languageTag
     ) {
         this.account = account;
-        this.scopesOrCapabilities = scopesOrCapabilities;
+        this.languageTag = languageTag;
     }
 
     @Override
