@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: 2026, microG Project Team
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+option java_package = "org.microg.gms.mdisync.proto";
+option java_multiple_files = true;
+
+message MdiSyncPhotoMetadata {
+  optional bool primary = 3;
+}
+
+message MdiSyncPersonPhoto {
+  optional MdiSyncPhotoMetadata metadata = 1;
+  optional string url = 2;
+  optional bool isDefault = 3;
+}
+
+message MdiSyncPersonName {
+  optional string displayName = 2;
+  optional string givenName = 4;
+  optional string familyName = 5;
+}
+
+message MdiSyncPersonMetadata {
+  optional string userId = 2;
+}
+
+message MdiSyncMergedPerson {
+  repeated MdiSyncPersonMetadata metadata = 3;
+  repeated MdiSyncPersonName name = 4;
+  repeated MdiSyncPersonPhoto photo = 48;
+}
+
+message MdiSyncProfileEntry {
+  optional MdiSyncMergedPerson person = 3;
+}
+
+message MdiSyncProfileResponse {
+  repeated MdiSyncProfileEntry entries = 1;
+}

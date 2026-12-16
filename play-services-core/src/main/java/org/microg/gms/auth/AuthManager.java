@@ -128,11 +128,20 @@ public class AuthManager {
         return "perm." + buildTokenKey();
     }
 
+    private void ensureAccountVisibility() {
+        if (SDK_INT < 26 || packageName == null || packageName.isEmpty()) return;
+        try {
+            context.getPackageManager().getApplicationInfo(packageName, 0);
+            getAccountManager().setAccountVisibility(getAccount(), packageName, AccountManager.VISIBILITY_VISIBLE);
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Skip visibility updates for virtual/spoofed package names that are not installed on device.
+        }
+    }
+
     public void setPermitted(boolean value) {
         setUserData(buildPermKey(), value ? "1" : "0");
-        if (SDK_INT >= 26 && value && packageName != null) {
-            // Make account persistently visible as we already granted access
-            accountManager.setAccountVisibility(getAccount(), packageName, AccountManager.VISIBILITY_VISIBLE);
+        if (value) {
+            ensureAccountVisibility();
         }
     }
 
@@ -228,9 +237,8 @@ public class AuthManager {
 
     public void setAuthToken(String service, String auth) {
         getAccountManager().setAuthToken(getAccount(), buildTokenKey(service), auth);
-        if (SDK_INT >= 26 && packageName != null && auth != null) {
-            // Make account persistently visible as we already granted access
-            accountManager.setAccountVisibility(getAccount(), packageName, AccountManager.VISIBILITY_VISIBLE);
+        if (auth != null) {
+            ensureAccountVisibility();
         }
     }
 
