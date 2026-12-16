@@ -83,7 +83,7 @@ internal class MobStoreFileServiceImpl(
             if (uri == null) {
                 runCatching {
                     callbacks?.onFileDescriptorOpened(
-                        Status(CommonStatusCodes.INVALID_ARGUMENT, "Missing URI"),
+                        invalidArgStatus("Missing URI"),
                         null,
                         ApiMetadata.SKIP
                     )
@@ -120,7 +120,7 @@ internal class MobStoreFileServiceImpl(
 
                     else -> {
                         callbacks?.onFileDescriptorOpened(
-                            Status(CommonStatusCodes.INVALID_ARGUMENT, "Unsupported mode: $mode"),
+                            invalidArgStatus("Unsupported mode: $mode"),
                             null,
                             ApiMetadata.SKIP
                         )
@@ -133,7 +133,7 @@ internal class MobStoreFileServiceImpl(
                 Log.w(TAG, "Invalid MobStore URI for $callingPackage: $uri", e)
                 runCatching {
                     callbacks?.onFileDescriptorOpened(
-                        Status(CommonStatusCodes.INVALID_ARGUMENT, e.message ?: "Invalid URI"),
+                        invalidArgStatus(e.message ?: "Invalid URI"),
                         null,
                         ApiMetadata.SKIP
                     )
@@ -158,7 +158,7 @@ internal class MobStoreFileServiceImpl(
             val uri = request?.uri
             if (uri == null) {
                 runCatching {
-                    callbacks?.onFileDeleted(Status(CommonStatusCodes.INVALID_ARGUMENT, "Missing URI"), ApiMetadata.SKIP)
+                    callbacks?.onFileDeleted(invalidArgStatus("Missing URI"), ApiMetadata.SKIP)
                 }
                 return@launch
             }
@@ -173,7 +173,7 @@ internal class MobStoreFileServiceImpl(
                     else -> Status.INTERNAL_ERROR
                 }
             } catch (e: IllegalArgumentException) {
-                Status(CommonStatusCodes.INVALID_ARGUMENT, e.message ?: "Invalid URI")
+                invalidArgStatus(e.message ?: "Invalid URI")
             } catch (e: Exception) {
                 Log.w(TAG, "deleteFile failed for $callingPackage: $uri", e)
                 Status.INTERNAL_ERROR
@@ -192,7 +192,7 @@ internal class MobStoreFileServiceImpl(
             val dstUri = request?.dstUri
             if (srcUri == null || dstUri == null) {
                 runCatching {
-                    callbacks?.onRenamed(Status(CommonStatusCodes.INVALID_ARGUMENT, "Missing source or destination URI"), ApiMetadata.SKIP)
+                    callbacks?.onRenamed(invalidArgStatus("Missing source or destination URI"), ApiMetadata.SKIP)
                 }
                 return@launch
             }
@@ -215,7 +215,7 @@ internal class MobStoreFileServiceImpl(
                     }
                 }
             } catch (e: IllegalArgumentException) {
-                Status(CommonStatusCodes.INVALID_ARGUMENT, e.message ?: "Invalid URI")
+                invalidArgStatus(e.message ?: "Invalid URI")
             } catch (e: Exception) {
                 Log.w(TAG, "rename failed for $callingPackage: $srcUri -> $dstUri", e)
                 Status.INTERNAL_ERROR
@@ -241,6 +241,8 @@ internal class MobStoreFileServiceImpl(
         }
         return canonical
     }
+
+    private fun invalidArgStatus(message: String) = Status(CommonStatusCodes.DEVELOPER_ERROR, message)
 
     private fun sanitizeSegment(segment: String): String {
         val cleaned = segment.replace('/', '_').replace('\\', '_').replace('\u0000', '_')
